@@ -1119,6 +1119,12 @@ int isobusfs_cli_interactive(struct isobusfs_priv *priv)
 			command[len] = '\0';
 
 		cmd = strtok(command, " ");
+		if (!cmd) {
+			/* no command on the line */
+			isobusfs_cli_promt(priv);
+			return 0;
+		}
+
 		options = strtok(NULL, "\0");
 
 		for (int i = 0; commands[i].command != NULL; i++) {
