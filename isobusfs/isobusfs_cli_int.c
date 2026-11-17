@@ -1106,7 +1106,7 @@ int isobusfs_cli_interactive(struct isobusfs_priv *priv)
 	ssize_t len;
 	int ret;
 
-	len = read(STDIN_FILENO, command, MAX_COMMAND_LENGTH);
+	len = read(STDIN_FILENO, command, sizeof(command) - 1);
 	if (len == 1) {
 		isobusfs_cli_promt(priv);
 		return 0;
