@@ -895,9 +895,11 @@ static int isobusfs_cli_ls_event_callback(struct isobusfs_priv *priv,
 static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 {
 	struct isobusfs_cli_ls_context *ctx;
+	char *options_copy = NULL;
 	bool long_format = false;
-	char *options_copy, *opt;
 	const char *path = ".";
+	char *opt;
+	int ret;
 
 	if (options) {
 		options_copy = strdup(options);
@@ -913,8 +915,8 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 				pr_int("Options:\n");
 				pr_int("  -l\tuse a long listing format\n");
 				pr_int("  path\tDirectory to list\n");
-				free(options_copy);
-				return 0;
+				ret = 0;
+				goto free_options;
 			} else if (strcmp(opt, "-l") == 0) {
 				long_format = true;
 			} else {
@@ -923,20 +925,22 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 			}
 			opt = strtok(NULL, " ");
 		}
-		free(options_copy);
 	}
 
 	ctx = calloc(1, sizeof(*ctx));
 	if (!ctx) {
 		pr_int("Error: Unable to allocate memory for ls context.\n");
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto free_options;
 	}
 
+	/* path may point into options_copy, so copy it before it is freed */
 	ctx->path = strdup(path);
 	if (!ctx->path) {
 		free(ctx);
 		pr_int("Error: Unable to allocate memory for path.\n");
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto free_options;
 	}
 
 	priv->int_busy = true;
@@ -944,7 +948,11 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 	ctx->state = ISOBUSFS_CLI_LS_STATE_START;
 	isobusfs_cli_process_ls_command(priv, ctx, NULL);
 
-	return 0;
+	ret = 0;
+free_options:
+	free(options_copy);
+
+	return ret;
 }
 
 static int cmd_ll(struct isobusfs_priv *priv, const char *options)
