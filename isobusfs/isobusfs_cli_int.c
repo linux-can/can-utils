@@ -957,21 +957,20 @@ free_options:
 
 static int cmd_ll(struct isobusfs_priv *priv, const char *options)
 {
-	char *options_copy = NULL;
+	char *ls_options;
+	int ret;
 
 	if (!options)
 		return cmd_ls(priv, "-l");
 
-	int ret;
-
-	options_copy = strdup(options);
-	if (!options_copy) {
+	if (asprintf(&ls_options, "%s -l", options) < 0) {
 		pr_int("Error: Unable to allocate memory for options processing.\n");
 		return -1;
 	}
 
-	ret = cmd_ls(priv, strcat(options_copy, " -l"));
-	free(options_copy);
+	ret = cmd_ls(priv, ls_options);
+	free(ls_options);
+
 	return ret;
 }
 
