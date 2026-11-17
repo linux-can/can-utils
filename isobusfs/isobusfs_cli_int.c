@@ -38,7 +38,7 @@ static bool isobusfs_cli_int_is_error(struct isobusfs_priv *priv, int error,
 
 	if (error) {
 		pr_int("failed with error: %i (%s)\n", error,
-		       strerror(error));
+		       strerror(-error));
 		is_error = true;
 	} else if (!isobusfs_cli_tan_is_valid(tan, priv)) {
 		pr_int("Invalid TAN\n");
@@ -978,12 +978,20 @@ static int isobusfs_cli_int_cd_state(struct isobusfs_priv *priv,
 				     struct isobusfs_msg *msg,
 				     void *ctx, int error)
 {
-	struct isobusfs_dh_ccd_res *res =
-		(struct isobusfs_dh_ccd_res *)msg->buf;
+	uint8_t error_code = 0;
+	uint8_t tan = 0;
 
-	if (!isobusfs_cli_int_is_error(priv, error, res->error_code, res->tan))
+	if (msg) {
+		struct isobusfs_dh_ccd_res *res =
+			(struct isobusfs_dh_ccd_res *)msg->buf;
+
+		error_code = res->error_code;
+		tan = res->tan;
+	}
+
+	if (!isobusfs_cli_int_is_error(priv, error, error_code, tan))
 		pr_debug("< rx: change current directory response. Error code: %i",
-			 res->error_code);
+			 error_code);
 
 	priv->int_busy = false;
 	isobusfs_cli_promt(priv);
@@ -1040,12 +1048,21 @@ static int isobusfs_cli_int_pwd_state(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 				      void *ctx, int error)
 {
-	struct isobusfs_dh_get_cd_res *res =
-		(struct isobusfs_dh_get_cd_res *)msg->buf;
+	struct isobusfs_dh_get_cd_res *res = NULL;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
+	uint8_t error_code = 0;
+	uint8_t tan = 0;
 	uint16_t str_len;
 
-	if (isobusfs_cli_int_is_error(priv, error, res->error_code, res->tan))
+	if (msg) {
+		res = (struct isobusfs_dh_get_cd_res *)msg->buf;
+		error_code = res->error_code;
+		tan = res->tan;
+	}
+
+	priv->int_busy = false;
+
+	if (isobusfs_cli_int_is_error(priv, error, error_code, tan) || !res)
 		goto error;
 
 	str_len = le16toh(res->name_len);
@@ -1057,7 +1074,6 @@ static int isobusfs_cli_int_pwd_state(struct isobusfs_priv *priv,
 	}
 	strncpy(str, (const char *)&res->name[0], str_len);
 
-	priv->int_busy = false;
 	pr_int("%s\n", str);
 error:
 	isobusfs_cli_promt(priv);

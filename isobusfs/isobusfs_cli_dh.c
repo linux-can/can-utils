@@ -72,14 +72,22 @@ static int isobusfs_cli_dh_ccd_res_log(struct isobusfs_priv *priv,
 				       struct isobusfs_msg *msg, void *ctx,
 				       int error)
 {
-	struct isobusfs_dh_ccd_res *res =
-		(struct isobusfs_dh_ccd_res *)msg->buf;
+	struct isobusfs_dh_ccd_res *res;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CCD_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_CCD_RESP);
 		return 0;
 	}
+
+	if (error) {
+		pr_warn("change current directory request failed: %i (%s)",
+			error, strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_CCD_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_dh_ccd_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
 		priv->state = ISOBUSFS_CLI_STATE_CCD_FAIL;
@@ -91,9 +99,8 @@ static int isobusfs_cli_dh_ccd_res_log(struct isobusfs_priv *priv,
 	}
 
 	priv->error_code = res->error_code;
-	if (!error)
-		pr_debug("< rx: change current directory response. Error code: %i",
-			 res->error_code);
+	pr_debug("< rx: change current directory response. Error code: %i",
+		 res->error_code);
 
 	return 0;
 }
@@ -157,8 +164,7 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 					       struct isobusfs_msg *msg,
 					       void *ctx, int error)
 {
-	struct isobusfs_dh_get_cd_res *res =
-		(struct isobusfs_dh_get_cd_res *)msg->buf;
+	struct isobusfs_dh_get_cd_res *res;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
 	uint16_t total_space, free_space, str_len;
 
@@ -167,6 +173,15 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 			ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR);
 		return 0;
 	}
+
+	if (error) {
+		pr_warn("get current directory request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_dh_get_cd_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
 		return 0;
