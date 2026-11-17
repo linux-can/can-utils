@@ -201,6 +201,14 @@ static inline uint8_t isobusfs_cli_get_next_tan(struct isobusfs_priv *priv)
 	return priv->next_tan++;
 }
 
+/*
+ * A response carries the transaction number of the request it answers
+ * (ISO 11783-13:2007, B.8). The client increments that number for every
+ * request that carries one (5.3.2). A response can answer the most
+ * recent request only if it carries the number the client assigned
+ * last. Any other number belongs to an older request, or to no request
+ * at all.
+ */
 static inline bool isobusfs_cli_tan_is_valid(uint8_t tan,
 					     struct isobusfs_priv *priv)
 {

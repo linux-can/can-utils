@@ -46,10 +46,15 @@ static int isobusfs_cli_fa_sf_res_log(struct isobusfs_priv *priv,
 	struct isobusfs_fa_seekf_res *res =
 		(struct isobusfs_fa_seekf_res *)msg;
 
-	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
-		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
-		return -EINVAL;
+	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_SF_RESP) {
+		/* nothing waits for this response, drop it */
+		pr_warn("invalid state: %i (expected %i)", priv->state,
+			ISOBUSFS_CLI_STATE_WAIT_SF_RESP);
+		return 0;
 	}
+
+	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
+		return 0;
 
 	if (res->error_code) {
 		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
@@ -134,7 +139,7 @@ static int isobusfs_cli_fa_rf_res_log(struct isobusfs_priv *priv,
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_RF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_RF_RESP);
-		return -EINVAL;
+		return 0;
 	}
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
@@ -229,7 +234,7 @@ static int isobusfs_cli_fa_cf_res_log(struct isobusfs_priv *priv,
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_CF_RESP);
-		return -EINVAL;
+		return 0;
 	}
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
@@ -346,7 +351,7 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_OF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_OF_RESP);
-		return -EINVAL;
+		return 0;
 	}
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {

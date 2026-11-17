@@ -78,7 +78,7 @@ static int isobusfs_cli_dh_ccd_res_log(struct isobusfs_priv *priv,
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CCD_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_CCD_RESP);
-		return -EINVAL;
+		return 0;
 	}
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
@@ -162,8 +162,14 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
 	uint16_t total_space, free_space, str_len;
 
+	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR) {
+		pr_warn("invalid state: %i (expected %i)", priv->state,
+			ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR);
+		return 0;
+	}
+
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
-		pr_warn("invalid tan: %i", res->tan);
+		return 0;
 
 	total_space = le16toh(res->total_space);
 	free_space = le16toh(res->free_space);

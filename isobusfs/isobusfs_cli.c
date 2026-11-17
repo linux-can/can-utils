@@ -247,7 +247,8 @@ static int isobusfs_cli_rx_one(struct isobusfs_priv *priv, int sock)
 	if (ret < ISOBUSFS_MIN_TRANSFER_LENGH) {
 		pr_warn("buf is less then min transfer: %i\n", ret);
 		isobusfs_send_nack(priv->sock_nack, msg);
-		ret = -EINVAL;
+		/* the NACK is the answer, carry on */
+		ret = 0;
 		goto free_msg;
 	}
 
