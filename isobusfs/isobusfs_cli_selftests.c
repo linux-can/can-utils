@@ -164,6 +164,9 @@ static int isobusfs_cli_test_current_dir_req(struct isobusfs_priv *priv,
 			goto test_fail;
 		}
 		break;
+	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL:
+		ret = -EINVAL;
+		goto test_fail;
 	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE:
 		*complete = true;
 		break;

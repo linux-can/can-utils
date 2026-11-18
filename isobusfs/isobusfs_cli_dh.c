@@ -186,6 +186,13 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
 		return 0;
 
+	if (res->error_code) {
+		pr_warn("get current directory failed with error code: %i",
+			res->error_code);
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
+	}
+
 	total_space = le16toh(res->total_space);
 	free_space = le16toh(res->free_space);
 	str_len = le16toh(res->name_len);
