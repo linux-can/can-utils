@@ -270,7 +270,7 @@ int isobusfs_cli_send_and_register_gcd_event(struct isobusfs_priv *priv,
 	if (cb)
 		event.cb = cb;
 	else
-		event.cb = isobusfs_cli_dh_ccd_res_log;
+		event.cb = isobusfs_cli_dh_current_dir_res_log;
 
 	event.ctx = ctx;
 
