@@ -209,7 +209,7 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 {
 	struct isobusfs_dh_get_cd_res *res;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
-	uint16_t total_space, free_space;
+	uint32_t total_space, free_space;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
@@ -241,12 +241,12 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 		return 0;
 	}
 
-	total_space = le16toh(res->total_space);
-	free_space = le16toh(res->free_space);
+	total_space = le32toh(res->total_space);
+	free_space = le32toh(res->free_space);
 
 	priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE;
 
-	pr_debug("< rx: current directory response: %s, total space: %i, free space: %i",
+	pr_debug("< rx: current directory response: %s, total space: %u, free space: %u",
 		 str, total_space, free_space);
 
 	return 0;
