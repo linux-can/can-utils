@@ -160,13 +160,56 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 	return 0;
 }
 
+/*
+ * Copy the path name of a Get Current Directory Response, C.2.2.3, into name.
+ * The length is bounded by the size of the destination and the result is NUL
+ * terminated. Expects a received message; a request that timed out without
+ * one is filtered by the callers. Returns -EBADMSG for a message too short
+ * to hold the fixed part of the response, or claiming a path name longer
+ * than it carries, and -EINVAL for a destination with no room for the
+ * terminator. A destination as large as the maximum transfer can deliver
+ * never reaches the bound by name_size; that bound is belt and braces.
+ */
+int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
+				    char *name, size_t name_size)
+{
+	const struct isobusfs_dh_get_cd_res *res =
+		(const struct isobusfs_dh_get_cd_res *)msg->buf;
+	size_t received, len;
+
+	if (!name_size)
+		return -EINVAL;
+
+	if (msg->len < (ssize_t)sizeof(*res)) {
+		pr_warn("current directory response too short: %zd", msg->len);
+		return -EBADMSG;
+	}
+
+	received = (size_t)msg->len - sizeof(*res);
+	len = le16toh(res->name_len);
+
+	if (len > received) {
+		pr_warn("path name length %zu, but only %zu bytes received",
+			len, received);
+		return -EBADMSG;
+	}
+
+	if (len > name_size - 1)
+		len = name_size - 1;
+
+	memcpy(name, res->name, len);
+	name[len] = '\0';
+
+	return 0;
+}
+
 static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 					       struct isobusfs_msg *msg,
 					       void *ctx, int error)
 {
 	struct isobusfs_dh_get_cd_res *res;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
-	uint16_t total_space, free_space, str_len;
+	uint16_t total_space, free_space;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
@@ -193,15 +236,13 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 		return 0;
 	}
 
+	if (isobusfs_cli_dh_get_cd_res_name(msg, str, sizeof(str))) {
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
+	}
+
 	total_space = le16toh(res->total_space);
 	free_space = le16toh(res->free_space);
-	str_len = le16toh(res->name_len);
-	if (str_len > ISOBUSFS_MAX_PATH_NAME_LENGTH) {
-		pr_warn("path name too long: %i, max is %i", str_len,
-			ISOBUSFS_MAX_PATH_NAME_LENGTH);
-		str_len = ISOBUSFS_MAX_PATH_NAME_LENGTH;
-	}
-	strncpy(str, (const char *)&res->name[0], str_len);
 
 	priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE;
 

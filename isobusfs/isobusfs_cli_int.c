@@ -1052,7 +1052,6 @@ static int isobusfs_cli_int_pwd_state(struct isobusfs_priv *priv,
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
 	uint8_t error_code = 0;
 	uint8_t tan = 0;
-	uint16_t str_len;
 
 	if (msg) {
 		res = (struct isobusfs_dh_get_cd_res *)msg->buf;
@@ -1065,14 +1064,10 @@ static int isobusfs_cli_int_pwd_state(struct isobusfs_priv *priv,
 	if (isobusfs_cli_int_is_error(priv, error, error_code, tan) || !res)
 		goto error;
 
-	str_len = le16toh(res->name_len);
-	if (str_len > ISOBUSFS_MAX_PATH_NAME_LENGTH) {
-		pr_int("path name too long: %i, max is %i", str_len,
-			ISOBUSFS_MAX_PATH_NAME_LENGTH);
-		str_len = ISOBUSFS_MAX_PATH_NAME_LENGTH;
-
+	if (isobusfs_cli_dh_get_cd_res_name(msg, str, sizeof(str))) {
+		pr_int("invalid current directory response\n");
+		goto error;
 	}
-	strncpy(str, (const char *)&res->name[0], str_len);
 
 	pr_int("%s\n", str);
 error:

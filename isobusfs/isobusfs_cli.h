@@ -138,6 +138,8 @@ int isobusfs_cli_volume_status_req(struct isobusfs_priv *priv,
 int isobusfs_cli_ccd_req(struct isobusfs_priv *priv, const char *name,
 			 size_t name_len);
 int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv);
+int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
+				    char *name, size_t name_size);
 int isobusfs_cli_rx_cg_dh(struct isobusfs_priv *priv,
 			  struct isobusfs_msg *msg);
 int isobusfs_cli_send_and_register_ccd_event(struct isobusfs_priv *priv,
