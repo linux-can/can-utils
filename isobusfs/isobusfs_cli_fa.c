@@ -60,7 +60,7 @@ static int isobusfs_cli_fa_sf_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
 		pr_warn("< rx: Seek File Error - Error code: %d",
 			res->error_code);
-		return -EIO;
+		return 0;
 	}
 
 	priv->read_offset = le32toh(res->position);
