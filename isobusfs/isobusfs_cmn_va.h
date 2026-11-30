@@ -51,6 +51,7 @@ struct isobusfs_va_init_vol_req {
  *               13: Volume is possibly not initialized
  *               43: Out of memory
  *               44: Any other error
+ * @attributes:  Attributes (1 byte) (see B.15)
  * @reserved:    Reserved, transmit as 0xFF (4 bytes)
  *
  * Transmission repetition rate: In response to Initialize Volume Request message
@@ -61,6 +62,7 @@ struct isobusfs_va_init_vol_res {
 	uint8_t fs_function;
 	uint8_t tan;
 	uint8_t error_code;
+	uint8_t attributes;
 	uint8_t reserved[4];
 } __attribute__((__packed__));
 
