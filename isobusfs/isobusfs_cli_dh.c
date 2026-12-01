@@ -135,6 +135,8 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 	struct isobusfs_dh_get_cd_req req;
 	int ret;
 
+	memset(&req, 0xff, sizeof(req));
+
 	req.fs_function = isobusfs_cg_function_to_buf(ISOBUSFS_CG_DIRECTORY_HANDLING,
 						      ISOBUSFS_DH_F_GET_CURRENT_DIR_REQ);
 	req.tan = isobusfs_cli_get_next_tan(priv);
