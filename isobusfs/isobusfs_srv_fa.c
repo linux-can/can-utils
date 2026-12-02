@@ -408,7 +408,7 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 
 	/* Normalize provided string and convert it to absolute ISOBUS FS path */
 	ret = isobusfs_convert_relative_to_absolute(priv, client->current_dir,
-						    (char *)req->name, req->name_len,
+						    (char *)req->name, name_len,
 						    abs_path, abs_path_len);
 	if (ret < 0) {
 		error_code = ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND;
@@ -416,7 +416,7 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	}
 
 	pr_debug("< rx: Open File Request. from client 0x%2x: %.*s. Current directory: %s",
-		 client->addr, req->name_len, req->name, client->current_dir);
+		 client->addr, name_len, req->name, client->current_dir);
 
 	access_type = FIELD_GET(ISOBUSFS_FA_OPEN_MASK, req->flags);
 	if (access_type == ISOBUSFS_FA_OPEN_DIR) {
