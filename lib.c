@@ -829,7 +829,7 @@ static int snprintf_error_cnt(char *buf, size_t len, const struct canfd_frame *c
 int snprintf_can_error_frame(char *buf, size_t len, const struct canfd_frame *cf,
 			     const char* sep)
 {
-	canid_t class, mask;
+	canid_t class, mask, unknown;
 	int i, n = 0, classes = 0;
 	char *defsep = ",";
 
@@ -837,10 +837,13 @@ int snprintf_can_error_frame(char *buf, size_t len, const struct canfd_frame *cf
 		return 0;
 
 	class = cf->can_id & CAN_EFF_MASK;
-	if (class > (1 << ARRAY_SIZE(error_classes))) {
-		fprintf(stderr, "Error class %#x is invalid\n", class);
-		return 0;
-	}
+
+	/* report unknown error classes (e.g. from a newer kernel) but
+	 * still print the known error classes of this error frame
+	 */
+	unknown = class & ~((1U << ARRAY_SIZE(error_classes)) - 1);
+	if (unknown)
+		fprintf(stderr, "Unknown error class bits %#x\n", unknown);
 
 	if (!sep)
 		sep = defsep;
