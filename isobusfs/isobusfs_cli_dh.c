@@ -145,6 +145,7 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 	req.fs_function = isobusfs_cg_function_to_buf(ISOBUSFS_CG_DIRECTORY_HANDLING,
 						      ISOBUSFS_DH_F_GET_CURRENT_DIR_REQ);
 	req.tan = isobusfs_cli_get_next_tan(priv);
+	memset(req.reserved, 0xff, sizeof(req.reserved));
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req), &priv->tx_buf_log);
 	if (ret < 0) {
