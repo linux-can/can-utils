@@ -241,31 +241,38 @@ static int isobusfs_cli_rx_one(struct isobusfs_priv *priv, int sock)
 	if (ret < 0) {
 		ret = -errno;
 		pr_warn("recvfrom() failed: %i %s", ret, strerror(-ret));
-		return ret;
+		goto free_msg;
 	}
 
 	if (ret < ISOBUSFS_MIN_TRANSFER_LENGH) {
 		pr_warn("buf is less then min transfer: %i\n", ret);
 		isobusfs_send_nack(priv->sock_nack, msg);
-		return -EINVAL;
+		/* the NACK is the answer, carry on */
+		ret = 0;
+		goto free_msg;
 	}
 
 	msg->len = ret;
 
 	ret = isobusfs_cli_rx_event(priv, sock, msg, &found);
 	if (ret < 0) {
-		pr_warn("failed to process rx event: %i (%s)\n", ret, strerror(ret));
-		return ret;
-	} else if (found)
-		return 0;
-
-	ret = isobusfs_cli_rx_buf(priv, msg);
-	if (ret < 0) {
-		pr_warn("failed to process rx buf: %i (%s)\n", ret, strerror(ret));
-		return ret;
+		pr_warn("failed to process rx event: %i (%s)\n", ret,
+			strerror(-ret));
+		goto free_msg;
+	} else if (found) {
+		ret = 0;
+		goto free_msg;
 	}
 
-	return 0;
+	ret = isobusfs_cli_rx_buf(priv, msg);
+	if (ret < 0)
+		pr_warn("failed to process rx buf: %i (%s)\n", ret,
+			strerror(-ret));
+
+free_msg:
+	free(msg);
+
+	return ret;
 }
 
 static int isobusfs_cli_handle_events(struct isobusfs_priv *priv, unsigned int nfds)

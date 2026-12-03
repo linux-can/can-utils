@@ -72,14 +72,22 @@ static int isobusfs_cli_dh_ccd_res_log(struct isobusfs_priv *priv,
 				       struct isobusfs_msg *msg, void *ctx,
 				       int error)
 {
-	struct isobusfs_dh_ccd_res *res =
-		(struct isobusfs_dh_ccd_res *)msg->buf;
+	struct isobusfs_dh_ccd_res *res;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CCD_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_CCD_RESP);
-		return -EINVAL;
+		return 0;
 	}
+
+	if (error) {
+		pr_warn("change current directory request failed: %i (%s)",
+			error, strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_CCD_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_dh_ccd_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
 		priv->state = ISOBUSFS_CLI_STATE_CCD_FAIL;
@@ -91,9 +99,8 @@ static int isobusfs_cli_dh_ccd_res_log(struct isobusfs_priv *priv,
 	}
 
 	priv->error_code = res->error_code;
-	if (!error)
-		pr_debug("< rx: change current directory response. Error code: %i",
-			 res->error_code);
+	pr_debug("< rx: change current directory response. Error code: %i",
+		 res->error_code);
 
 	return 0;
 }
@@ -153,31 +160,93 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 	return 0;
 }
 
+/*
+ * Copy the path name of a Get Current Directory Response, C.2.2.3, into name.
+ * The length is bounded by the size of the destination and the result is NUL
+ * terminated. Expects a received message; a request that timed out without
+ * one is filtered by the callers. Returns -EBADMSG for a message too short
+ * to hold the fixed part of the response, or claiming a path name longer
+ * than it carries, and -EINVAL for a destination with no room for the
+ * terminator. A destination as large as the maximum transfer can deliver
+ * never reaches the bound by name_size; that bound is belt and braces.
+ */
+int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
+				    char *name, size_t name_size)
+{
+	const struct isobusfs_dh_get_cd_res *res =
+		(const struct isobusfs_dh_get_cd_res *)msg->buf;
+	size_t received, len;
+
+	if (!name_size)
+		return -EINVAL;
+
+	if (msg->len < (ssize_t)sizeof(*res)) {
+		pr_warn("current directory response too short: %zd", msg->len);
+		return -EBADMSG;
+	}
+
+	received = (size_t)msg->len - sizeof(*res);
+	len = le16toh(res->name_len);
+
+	if (len > received) {
+		pr_warn("path name length %zu, but only %zu bytes received",
+			len, received);
+		return -EBADMSG;
+	}
+
+	if (len > name_size - 1)
+		len = name_size - 1;
+
+	memcpy(name, res->name, len);
+	name[len] = '\0';
+
+	return 0;
+}
+
 static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 					       struct isobusfs_msg *msg,
 					       void *ctx, int error)
 {
-	struct isobusfs_dh_get_cd_res *res =
-		(struct isobusfs_dh_get_cd_res *)msg->buf;
+	struct isobusfs_dh_get_cd_res *res;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
-	uint16_t total_space, free_space, str_len;
+	uint32_t total_space, free_space;
+
+	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR) {
+		pr_warn("invalid state: %i (expected %i)", priv->state,
+			ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR);
+		return 0;
+	}
+
+	if (error) {
+		pr_warn("get current directory request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_dh_get_cd_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
-		pr_warn("invalid tan: %i", res->tan);
+		return 0;
 
-	total_space = le16toh(res->total_space);
-	free_space = le16toh(res->free_space);
-	str_len = le16toh(res->name_len);
-	if (str_len > ISOBUSFS_MAX_PATH_NAME_LENGTH) {
-		pr_warn("path name too long: %i, max is %i", str_len,
-			ISOBUSFS_MAX_PATH_NAME_LENGTH);
-		str_len = ISOBUSFS_MAX_PATH_NAME_LENGTH;
+	if (res->error_code) {
+		pr_warn("get current directory failed with error code: %i",
+			res->error_code);
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
 	}
-	strncpy(str, (const char *)&res->name[0], str_len);
+
+	if (isobusfs_cli_dh_get_cd_res_name(msg, str, sizeof(str))) {
+		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
+		return 0;
+	}
+
+	total_space = le32toh(res->total_space);
+	free_space = le32toh(res->free_space);
 
 	priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE;
 
-	pr_debug("< rx: current directory response: %s, total space: %i, free space: %i",
+	pr_debug("< rx: current directory response: %s, total space: %u, free space: %u",
 		 str, total_space, free_space);
 
 	return 0;
@@ -201,7 +270,7 @@ int isobusfs_cli_send_and_register_gcd_event(struct isobusfs_priv *priv,
 	if (cb)
 		event.cb = cb;
 	else
-		event.cb = isobusfs_cli_dh_ccd_res_log;
+		event.cb = isobusfs_cli_dh_current_dir_res_log;
 
 	event.ctx = ctx;
 

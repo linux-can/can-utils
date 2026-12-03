@@ -38,7 +38,7 @@ static bool isobusfs_cli_int_is_error(struct isobusfs_priv *priv, int error,
 
 	if (error) {
 		pr_int("failed with error: %i (%s)\n", error,
-		       strerror(error));
+		       strerror(-error));
 		is_error = true;
 	} else if (!isobusfs_cli_tan_is_valid(tan, priv)) {
 		pr_int("Invalid TAN\n");
@@ -895,9 +895,11 @@ static int isobusfs_cli_ls_event_callback(struct isobusfs_priv *priv,
 static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 {
 	struct isobusfs_cli_ls_context *ctx;
+	char *options_copy = NULL;
 	bool long_format = false;
-	char *options_copy, *opt;
 	const char *path = ".";
+	char *opt;
+	int ret;
 
 	if (options) {
 		options_copy = strdup(options);
@@ -913,8 +915,8 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 				pr_int("Options:\n");
 				pr_int("  -l\tuse a long listing format\n");
 				pr_int("  path\tDirectory to list\n");
-				free(options_copy);
-				return 0;
+				ret = 0;
+				goto free_options;
 			} else if (strcmp(opt, "-l") == 0) {
 				long_format = true;
 			} else {
@@ -923,20 +925,22 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 			}
 			opt = strtok(NULL, " ");
 		}
-		free(options_copy);
 	}
 
 	ctx = calloc(1, sizeof(*ctx));
 	if (!ctx) {
 		pr_int("Error: Unable to allocate memory for ls context.\n");
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto free_options;
 	}
 
+	/* path may point into options_copy, so copy it before it is freed */
 	ctx->path = strdup(path);
 	if (!ctx->path) {
 		free(ctx);
 		pr_int("Error: Unable to allocate memory for path.\n");
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto free_options;
 	}
 
 	priv->int_busy = true;
@@ -944,26 +948,29 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 	ctx->state = ISOBUSFS_CLI_LS_STATE_START;
 	isobusfs_cli_process_ls_command(priv, ctx, NULL);
 
-	return 0;
+	ret = 0;
+free_options:
+	free(options_copy);
+
+	return ret;
 }
 
 static int cmd_ll(struct isobusfs_priv *priv, const char *options)
 {
-	char *options_copy = NULL;
+	char *ls_options;
+	int ret;
 
 	if (!options)
 		return cmd_ls(priv, "-l");
 
-	int ret;
-
-	options_copy = strdup(options);
-	if (!options_copy) {
+	if (asprintf(&ls_options, "%s -l", options) < 0) {
 		pr_int("Error: Unable to allocate memory for options processing.\n");
 		return -1;
 	}
 
-	ret = cmd_ls(priv, strcat(options_copy, " -l"));
-	free(options_copy);
+	ret = cmd_ls(priv, ls_options);
+	free(ls_options);
+
 	return ret;
 }
 
@@ -971,12 +978,20 @@ static int isobusfs_cli_int_cd_state(struct isobusfs_priv *priv,
 				     struct isobusfs_msg *msg,
 				     void *ctx, int error)
 {
-	struct isobusfs_dh_ccd_res *res =
-		(struct isobusfs_dh_ccd_res *)msg->buf;
+	uint8_t error_code = 0;
+	uint8_t tan = 0;
 
-	if (!isobusfs_cli_int_is_error(priv, error, res->error_code, res->tan))
+	if (msg) {
+		struct isobusfs_dh_ccd_res *res =
+			(struct isobusfs_dh_ccd_res *)msg->buf;
+
+		error_code = res->error_code;
+		tan = res->tan;
+	}
+
+	if (!isobusfs_cli_int_is_error(priv, error, error_code, tan))
 		pr_debug("< rx: change current directory response. Error code: %i",
-			 res->error_code);
+			 error_code);
 
 	priv->int_busy = false;
 	isobusfs_cli_promt(priv);
@@ -1033,24 +1048,27 @@ static int isobusfs_cli_int_pwd_state(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 				      void *ctx, int error)
 {
-	struct isobusfs_dh_get_cd_res *res =
-		(struct isobusfs_dh_get_cd_res *)msg->buf;
+	struct isobusfs_dh_get_cd_res *res = NULL;
 	char str[ISOBUSFS_MAX_PATH_NAME_LENGTH];
-	uint16_t str_len;
+	uint8_t error_code = 0;
+	uint8_t tan = 0;
 
-	if (isobusfs_cli_int_is_error(priv, error, res->error_code, res->tan))
-		goto error;
-
-	str_len = le16toh(res->name_len);
-	if (str_len > ISOBUSFS_MAX_PATH_NAME_LENGTH) {
-		pr_int("path name too long: %i, max is %i", str_len,
-			ISOBUSFS_MAX_PATH_NAME_LENGTH);
-		str_len = ISOBUSFS_MAX_PATH_NAME_LENGTH;
-
+	if (msg) {
+		res = (struct isobusfs_dh_get_cd_res *)msg->buf;
+		error_code = res->error_code;
+		tan = res->tan;
 	}
-	strncpy(str, (const char *)&res->name[0], str_len);
 
 	priv->int_busy = false;
+
+	if (isobusfs_cli_int_is_error(priv, error, error_code, tan) || !res)
+		goto error;
+
+	if (isobusfs_cli_dh_get_cd_res_name(msg, str, sizeof(str))) {
+		pr_int("invalid current directory response\n");
+		goto error;
+	}
+
 	pr_int("%s\n", str);
 error:
 	isobusfs_cli_promt(priv);
@@ -1099,7 +1117,7 @@ int isobusfs_cli_interactive(struct isobusfs_priv *priv)
 	ssize_t len;
 	int ret;
 
-	len = read(STDIN_FILENO, command, MAX_COMMAND_LENGTH);
+	len = read(STDIN_FILENO, command, sizeof(command) - 1);
 	if (len == 1) {
 		isobusfs_cli_promt(priv);
 		return 0;
@@ -1112,6 +1130,12 @@ int isobusfs_cli_interactive(struct isobusfs_priv *priv)
 			command[len] = '\0';
 
 		cmd = strtok(command, " ");
+		if (!cmd) {
+			/* no command on the line */
+			isobusfs_cli_promt(priv);
+			return 0;
+		}
+
 		options = strtok(NULL, "\0");
 
 		for (int i = 0; commands[i].command != NULL; i++) {

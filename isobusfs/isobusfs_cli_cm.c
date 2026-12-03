@@ -154,7 +154,7 @@ static int isobusfs_cli_rx_fs_status(struct isobusfs_priv *priv,
 
 	if (msg->len != sizeof(*fs_status)) {
 		pr_warn("wrong message length: %zd", msg->len);
-		return -EINVAL;
+		return 0;
 	}
 
 	isobusfs_cli_fs_activate(priv);
@@ -175,12 +175,12 @@ static int isobusfs_cli_rx_fs_property_res(struct isobusfs_priv *priv,
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_FS_PROPERTIES) {
 		pr_warn("unexpected fs properties response");
-		return -EINVAL;
+		return 0;
 	}
 
 	if (msg->len != sizeof(*fs_prop)) {
 		pr_warn("wrong message length: %zd", msg->len);
-		return -EINVAL;
+		return 0;
 	}
 
 	priv->fs_version = fs_prop->version_number;
@@ -205,7 +205,7 @@ static int isobusfs_cli_rx_volume_status_res(struct isobusfs_priv *priv,
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_VOLUME_STATUS) {
 		pr_warn("unexpected volume status response");
-		return -EINVAL;
+		return 0;
 	}
 
 	pr_debug("< rx: volume status: %x, max time before remove %d, error code %d, path name length %d, name %s",
@@ -235,7 +235,8 @@ int isobusfs_cli_rx_cg_cm(struct isobusfs_priv *priv, struct isobusfs_msg *msg)
 		return isobusfs_cli_rx_volume_status_res(priv, msg);
 	default:
 		pr_warn("unsupported function: %i", func);
-		return -EINVAL;
+		/* Not a critical error */
+		return 0;
 	}
 
 	return ret;

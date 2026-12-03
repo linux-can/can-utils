@@ -43,19 +43,32 @@ static int isobusfs_cli_fa_sf_res_log(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 					     void *ctx, int error)
 {
-	struct isobusfs_fa_seekf_res *res =
-		(struct isobusfs_fa_seekf_res *)msg;
+	struct isobusfs_fa_seekf_res *res;
 
-	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
-		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
-		return -EINVAL;
+	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_SF_RESP) {
+		/* nothing waits for this response, drop it */
+		pr_warn("invalid state: %i (expected %i)", priv->state,
+			ISOBUSFS_CLI_STATE_WAIT_SF_RESP);
+		return 0;
 	}
+
+	if (error) {
+		pr_warn("seek file request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_fa_seekf_res *)msg->buf;
+
+	if (!isobusfs_cli_tan_is_valid(res->tan, priv))
+		return 0;
 
 	if (res->error_code) {
 		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
 		pr_warn("< rx: Seek File Error - Error code: %d",
 			res->error_code);
-		return -EIO;
+		return 0;
 	}
 
 	priv->read_offset = le32toh(res->position);
@@ -128,14 +141,22 @@ static int isobusfs_cli_fa_rf_res_log(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 				      void *ctx, int error)
 {
-	struct isobusfs_read_file_response *res =
-		(struct isobusfs_read_file_response *)msg->buf;
+	struct isobusfs_read_file_response *res;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_RF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_RF_RESP);
-		return -EINVAL;
+		return 0;
 	}
+
+	if (error) {
+		pr_warn("read file request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_read_file_response *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
 		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
@@ -223,14 +244,22 @@ static int isobusfs_cli_fa_cf_res_log(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 				      void *ctx, int error)
 {
-	struct isobusfs_close_file_res *res =
-		(struct isobusfs_close_file_res *)msg->buf;
+	struct isobusfs_close_file_res *res;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_CF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_CF_RESP);
-		return -EINVAL;
+		return 0;
 	}
+
+	if (error) {
+		pr_warn("close file request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_CF_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_close_file_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
 		priv->state = ISOBUSFS_CLI_STATE_CF_FAIL;
@@ -340,14 +369,22 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 					     void *ctx, int error)
 
 {
-	struct isobusfs_fa_openf_res *res =
-		(struct isobusfs_fa_openf_res *)msg->buf;
+	struct isobusfs_fa_openf_res *res;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_OF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
 			ISOBUSFS_CLI_STATE_WAIT_OF_RESP);
-		return -EINVAL;
+		return 0;
 	}
+
+	if (error) {
+		pr_warn("open file request failed: %i (%s)", error,
+			strerror(-error));
+		priv->state = ISOBUSFS_CLI_STATE_OF_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_fa_openf_res *)msg->buf;
 
 	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
 		priv->state = ISOBUSFS_CLI_STATE_OF_FAIL;
