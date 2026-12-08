@@ -565,7 +565,7 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 }
 
 /*
- * ISO 11783-13:2021 C.3.4.2 and C.3.5.2:
+ * ISO 11783-13:2021 C.3.4.1 and C.3.5.1:
  * Directory offsets/counts are in entries, so advance the directory stream
  * by visible entries only and report EOF if the entry offset is past the end.
  */
@@ -574,7 +574,7 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
  * @handle: Directory handle to reposition.
  * @offset: Entry offset to seek to.
  *
- * ISO 11783-13:2021 C.3.4.2 and C.3.5.2 state directory offsets/counts are in
+ * ISO 11783-13:2021 C.3.4.1 and C.3.5.1 state directory offsets/counts are in
  * entries. This helper advances by visible entries only.
  *
  * Return: ISOBUSFS_ERR_SUCCESS or a protocol error code.
@@ -615,7 +615,7 @@ static int isobusfs_srv_dir_skip_entries(struct isobusfs_srv_handles *handle,
  * @readed_size: Returns payload size in bytes.
  * @entries_read: Returns number of entries serialized.
  *
- * ISO 11783-13:2021 C.3.5.2: directory Count is entry based. This function
+ * ISO 11783-13:2021 C.3.5.1: directory Count is entry based. This function
  * encodes up to @max_entries entries while respecting @max_bytes.
  *
  * Return: ISOBUSFS_ERR_SUCCESS or a protocol error code.
@@ -632,8 +632,10 @@ static int isobusfs_srv_read_directory(struct isobusfs_srv_handles *handle,
 	int ret;
 
 	/*
-	 * ISO 11783-13:2021 C.3.5.2:
+	 * ISO 11783-13:2021 C.3.4.1:
 	 * Directory offsets are entry indices, not byte positions.
+	 * Seek File sets the offset, and this function advances it by the
+	 * entries it reads.
 	 * Position the directory stream to the previously stored offset (handle->dir_pos).
 	 *
 	 * Handling Changes in Directory Contents:
@@ -779,7 +781,7 @@ static int isobusfs_srv_fa_rf_req(struct isobusfs_srv_priv *priv,
 
 	/* Determine whether to read a file or a directory */
 	if (handle->dir) {
-		/* ISO 11783-13:2021 C.3.5.2: count is entry count for directories. */
+		/* ISO 11783-13:2021 C.3.5.1: count is entry count for directories. */
 		is_dir = true;
 		max_bytes = ISOBUSFS_MAX_DATA_LENGH;
 	} else {
@@ -921,7 +923,7 @@ static int isobusfs_srv_seek(struct isobusfs_srv_priv *priv,
  * @handle: Directory handle to seek.
  * @offset: Entry index to seek to.
  *
- * ISO 11783-13:2021 C.3.4.2 defines directory offsets as entry indices.
+ * ISO 11783-13:2021 C.3.4.1 defines directory offsets as entry indices.
  *
  * Return: ISOBUSFS_ERR_SUCCESS or a protocol error code.
  */
@@ -948,7 +950,7 @@ static int isobusfs_srv_seek_directory(struct isobusfs_srv_handles *handle,
 	}
 
 	/*
-	 * ISO 11783-13:2021 C.3.4.2:
+	 * ISO 11783-13:2021 C.3.4.1:
 	 * Directory offsets are entry indices. If we fail to seek, restore
 	 * the previous entry position since the position shall not change on error.
 	 */

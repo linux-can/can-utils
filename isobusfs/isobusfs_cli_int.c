@@ -553,7 +553,7 @@ isobusfs_cli_ls_handle_seek_dir_sent(struct isobusfs_priv *priv,
 		goto error;
 	}
 
-	/* ISO 11783-13:2021 C.3.5.2: count is number of directory entries. */
+	/* ISO 11783-13:2021 C.3.5.1: count is number of directory entries. */
 	count = ISOBUSFS_MAX_DATA_LENGH / ISOBUSFS_MIN_DIR_ENTRY_SIZE;
 	if (!count)
 		count = 1;
