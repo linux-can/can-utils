@@ -249,7 +249,7 @@ struct isobusfs_get_file_date_time_request {
 } __attribute__((__packed__));
 
 /**
- * C.4.6.2 Get File Date & Time Response
+ * C.4.6.3 Get File Date & Time Response
  * struct isobusfs_get_file_date_time_response - Get File Date & Time Response structure
  * @fs_function: Function and command (1 byte)
  *               Bits 7-4: 0b0011 (Command - File Handling, see B.1)

@@ -171,7 +171,7 @@ struct isobusfs_fa_seekf_req {
 } __attribute__((__packed__));
 
 /**
- * C.3.4.2 Seek File Response
+ * C.3.4.3 Seek File Response
  * struct isobusfs_fa_seekf_res - Seek File Response structure
  * @fs_function:     Function and command (1 byte)
  *                   Bits 7-4: 0b0010 (Command - File Access) (see B.1)
