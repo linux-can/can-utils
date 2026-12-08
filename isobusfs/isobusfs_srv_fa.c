@@ -1020,6 +1020,7 @@ send_response:
 					    ISOBUSFS_FA_F_SEEK_FILE_RES);
 	res.tan = req->tan;
 	res.error_code = error_code;
+	res.reserved = 0xff;
 
 	/* send to socket */
 	ret = isobusfs_srv_sendto(priv, msg, &res, sizeof(res));
