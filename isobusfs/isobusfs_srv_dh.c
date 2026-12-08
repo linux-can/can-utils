@@ -217,8 +217,8 @@ static int isobusfs_srv_dh_current_dir_res(struct isobusfs_srv_priv *priv,
 	res->tan = req->tan;
 	res->error_code = error_code;
 	/* TODO: implement total_space and free_space */
-	res->total_space = htole16(0);
-	res->free_space = htole16(0);
+	res->total_space = htole32(0);
+	res->free_space = htole32(0);
 	res->name_len = htole16(str_len);
 	memcpy(res->name, client->current_dir, str_len);
 
@@ -235,9 +235,9 @@ static int isobusfs_srv_dh_current_dir_res(struct isobusfs_srv_priv *priv,
 		goto free_res;
 	}
 
-	pr_debug("> tx: current directory response: %s, total space: %i, free space: %i",
-			 client->current_dir, le16toh(res->total_space),
-			 le16toh(res->free_space));
+	pr_debug("> tx: current directory response: %s, total space: %u, free space: %u",
+			 client->current_dir, le32toh(res->total_space),
+			 le32toh(res->free_space));
 
 free_res:
 	free(res);
