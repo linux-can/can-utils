@@ -108,8 +108,7 @@ static void print_usage(char *prg)
 	fprintf(stderr, "         -n <count>   (terminate after "
 			"processing <count> CAN frames)\n");
 	fprintf(stderr,
-		"         -g <ms>      (gap in milli "
-		"seconds - default: %d ms)\n",
+		"         -g <ms>      (maximum sleep between timestamp checks - default: %d ms)\n",
 		DEFAULT_GAP);
 	fprintf(stderr, "         -s <s>       (skip gaps in "
 			"timestamps > 's' seconds)\n");
@@ -152,9 +151,10 @@ static inline void create_diff_tv(struct timeval *today, struct timeval *diff, s
 	diff->tv_usec = today->tv_usec - log->tv_usec;
 }
 
-static inline int frames_to_send(struct timeval *today, struct timeval *diff, struct timeval *log)
+static inline int time_to_next_frame(struct timeval *today, struct timeval *diff,
+				 struct timeval *log, struct timespec *remaining)
 {
-	/* return value <0 when log + diff < today */
+	/* Return 0 when the frame is due; otherwise report the time left. */
 
 	struct timeval cmp;
 
@@ -171,7 +171,17 @@ static inline int frames_to_send(struct timeval *today, struct timeval *diff, st
 		cmp.tv_sec--;
 	}
 
-	return timeval_compare(&cmp, today);
+	if (timeval_compare(&cmp, today) <= 0)
+		return 0;
+
+	remaining->tv_sec = cmp.tv_sec - today->tv_sec;
+	remaining->tv_nsec = (cmp.tv_usec - today->tv_usec) * 1000;
+	if (remaining->tv_nsec < 0) {
+		remaining->tv_nsec += 1000000000;
+		remaining->tv_sec--;
+	}
+
+	return 1;
 }
 
 static int get_txidx(char *logif_name)
@@ -263,7 +273,7 @@ int main(int argc, char **argv)
 	};
 	static union cfu cu;
 	static struct timeval today_tv, log_tv, last_log_tv, diff_tv;
-	struct timespec sleep_ts;
+	struct timespec sleep_ts, remaining;
 	int s; /* CAN_RAW socket */
 	FILE *infile = stdin;
 	unsigned long gap = DEFAULT_GAP;
@@ -477,7 +487,8 @@ int main(int argc, char **argv)
 		}
 
 		while (!eof) {
-			while ((!use_timestamps) || (frames_to_send(&today_tv, &diff_tv, &log_tv) < 0)) {
+			while (!use_timestamps ||
+			       !time_to_next_frame(&today_tv, &diff_tv, &log_tv, &remaining)) {
 				/* wait for keypress to process next frame */
 				if (interactive)
 					getchar();
@@ -580,9 +591,17 @@ int main(int argc, char **argv)
 					last_log_tv = log_tv;
 				}
 
-			} /* while frames_to_send ... */
+			} /* while frames due ... */
 
-			if (nanosleep(&sleep_ts, NULL))
+			if (eof)
+				break;
+
+			/* Do not sleep past the next frame's timestamp. */
+			if (sleep_ts.tv_sec < remaining.tv_sec ||
+			    (sleep_ts.tv_sec == remaining.tv_sec && sleep_ts.tv_nsec < remaining.tv_nsec))
+				remaining = sleep_ts;
+
+			if (nanosleep(&remaining, NULL))
 				return 1;
 
 			delay_loops++; /* private statistics */
