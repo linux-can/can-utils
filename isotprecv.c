@@ -42,6 +42,7 @@
  *
  */
 
+#include <errno.h>
 #include <libgen.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,6 +253,19 @@ int main(int argc, char **argv)
 
 	do {
 		nbytes = read(s, msg, BUFSIZE);
+		if (nbytes < 0) {
+			int err = errno;
+
+			perror("read");
+
+			/* the CAN interface is gone and the socket is unbound */
+			if (err == ENODEV || err == EADDRNOTAVAIL)
+				break;
+
+			/* ENETDOWN, ECOMM, ETIMEDOUT, ... are reported once */
+			continue;
+		}
+
 		if (nbytes > 0 && nbytes < BUFSIZE)
 			for (i=0; i < nbytes; i++)
 				printf("%02X ", msg[i]);
@@ -260,5 +274,5 @@ int main(int argc, char **argv)
 
 	close(s);
 
-	return 0;
+	return (nbytes < 0) ? 1 : 0;
 }
