@@ -144,6 +144,11 @@ static void canfd_asc(struct canfd_frame *cf, int devno, int mtu,
 
 	fprintf(outfile, "CANFD %3d %-4s ", devno, dir); /* 3 column channel number right aligned */
 
+	if ((mtu == CAN_MTU) && (cf->can_id & CAN_ERR_FLAG)) {
+		fprintf(outfile, "ErrorFrame");
+		return;
+	}
+
 	sprintf(id, "%X%c", cf->can_id & CAN_EFF_MASK,
 		(cf->can_id & CAN_EFF_FLAG)?'x':' ');
 	fprintf(outfile, "%11s                                  ", id);
@@ -264,6 +269,11 @@ static void canxl_asc(union cfu *cu, int devno, int mtu,
 	}
 
 	fprintf(outfile, "CANXL %3d %-4s ", devno, dir); /* 3 column channel number and direction */
+
+	if ((mtu == CAN_MTU) && (cu->cc.can_id & CAN_ERR_FLAG)) {
+		fprintf(outfile, "ErrorFrame");
+		return;
+	}
 
 	fprintf(outfile, "%s   984438   4656 ", frametype); /* frame type / msg duration / bit count */
 
