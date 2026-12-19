@@ -358,7 +358,7 @@ struct isobusfs_close_file_request {
 
 /**
  * C.3.7.2 Close File Response
- * struct isobusfs_close_file_response - Close File Response structure
+ * struct isobusfs_close_file_res - Close File Response structure
  * @fs_function:   Function and command (1 byte)
  *                 Bits 7-4: 0b0010 (Command: File Access, see B.1)
  *                 Bits 3-0: 0b0100 (Function: Close File, see B.2)

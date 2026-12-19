@@ -85,7 +85,7 @@ struct isobusfs_cm_get_fs_props_req {
 
 /**
  * C.1.5 Get File Server Properties Response
- * struct isobusfs_get_fs_props_resp - Get File Server Properties Response
+ * struct isobusfs_cm_get_fs_props_resp - Get File Server Properties Response
  * @fs_function: Function and command (1 byte)
  *               Bits 7-4: 0b0000 (Command - Connection Management, see B.1)
  *               Bits 3-0: 0b0001 (Function - Get File Server Properties, see B.2)
