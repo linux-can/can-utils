@@ -469,7 +469,7 @@ static int isobusfs_srv_read_file(struct isobusfs_srv_handles *handle,
 		}
 	}
 
-	return 0;
+	return ISOBUSFS_ERR_SUCCESS;
 }
 
 static uint16_t convert_to_file_date(time_t time_val)
@@ -729,7 +729,7 @@ static int isobusfs_srv_read_directory(struct isobusfs_srv_handles *handle,
 
 	*readed_size = pos;
 	handle->dir_pos += *entries_read;
-	return 0;
+	return ISOBUSFS_ERR_SUCCESS;
 }
 
 static int isobusfs_srv_fa_rf_req(struct isobusfs_srv_priv *priv,
@@ -813,7 +813,7 @@ static int isobusfs_srv_fa_rf_req(struct isobusfs_srv_priv *priv,
 					     &readed_size);
 	}
 
-	if (ret < 0) {
+	if (ret != ISOBUSFS_ERR_SUCCESS) {
 		error_code = ret;
 		readed_size = 0;
 		entries_read = 0;
