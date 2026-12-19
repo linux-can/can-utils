@@ -216,6 +216,7 @@ isobusfs_cli_get_handle_read_file_sent(struct isobusfs_priv *priv,
 		(struct isobusfs_read_file_response *)msg->buf;
 	size_t bytes_read, bytes_written;
 	uint8_t position_mode;
+	ssize_t data_len;
 	int ret;
 
 	if (isobusfs_cli_int_is_error(priv, 0, res->error_code, res->tan)) {
@@ -225,8 +226,15 @@ isobusfs_cli_get_handle_read_file_sent(struct isobusfs_priv *priv,
 		return;
 	}
 
+	data_len = isobusfs_cli_fa_rf_res_data_len(msg);
+	if (data_len < 0) {
+		pr_int("Error: Malformed read file response.\n");
+		ctx->state = ISOBUSFS_CLI_GET_STATE_ERROR;
+		return;
+	}
+
 	/* Write the received data to the local file */
-	bytes_read = le16toh(res->count);
+	bytes_read = data_len;
 	bytes_written = fwrite(res->data, 1, bytes_read, ctx->local_file);
 	if (bytes_written != bytes_read) {
 		pr_int("Error: Failed to write data to local file.\n");
