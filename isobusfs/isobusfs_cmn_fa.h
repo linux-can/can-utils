@@ -316,7 +316,7 @@ struct isobusfs_write_file_request {
  *                 0: Success
  *                 1: Access denied
  *                 5: Invalid Handle
- *                 8: Volume out of space
+ *                 8: Volume out of free space
  *                 9: Failure during a write operation
  *                43: Out of memory
  *                44: Any other error
@@ -367,7 +367,7 @@ struct isobusfs_close_file_request {
  *                 0: Success
  *                 1: Access denied
  *                 5: Invalid Handle
- *                 8: Volume out of space
+ *                 8: Volume out of free space
  *                 9: Failure during a write operation
  *                 43: Out of memory
  *                 44: Any other error
