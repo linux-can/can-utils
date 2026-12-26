@@ -161,6 +161,10 @@ struct isobusfs_fa_openf_res {
  * @handle:          Handle (1 byte) (see B.10)
  * @position_mode:   Position mode (1 byte) (see B.17)
  * @offset:          Offset (4 bytes) (see B.18)
+ *
+ * Transmission repetition rate: On request
+ * Data length: 8 bytes
+ * Parameter group number: Client to FS, destination-specific
  */
 struct isobusfs_fa_seekf_req {
 	uint8_t fs_function;
@@ -188,6 +192,10 @@ struct isobusfs_fa_seekf_req {
  *                   45: File pointer at end of file
  * @reserved:        Reserved, transmit as 0xFF (1 byte)
  * @position:        Position (4 bytes) (see B.19)
+ *
+ * Transmission repetition rate: In response to Seek File Request message
+ * Data length: 8 bytes
+ * Parameter group number: FS to client, destination-specific
  */
 struct isobusfs_fa_seekf_res {
 	uint8_t fs_function;
