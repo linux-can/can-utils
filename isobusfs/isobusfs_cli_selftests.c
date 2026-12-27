@@ -561,6 +561,9 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 		priv->state = ISOBUSFS_CLI_STATE_TEST_CLEANUP;
 		break;
 	case ISOBUSFS_CLI_STATE_RF_DONE:
+		free(priv->read_data);
+		priv->read_data = NULL;
+
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
@@ -581,9 +584,9 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 		goto test_fail;
 	case ISOBUSFS_CLI_STATE_CF_DONE:
 	case ISOBUSFS_CLI_STATE_TEST_DONE:
-		current_of_pattern_test++;
+		current_sf_pattern_test++;
 
-		if (current_of_pattern_test >= num_patterns)
+		if (current_sf_pattern_test >= num_patterns)
 			*complete = true;
 		else
 			priv->state = ISOBUSFS_CLI_STATE_SELFTEST;
