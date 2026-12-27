@@ -360,12 +360,16 @@ struct isobusfs_cli_test_of_path {
 	const char *path_name;
 	uint8_t flags;
 	bool expect_pass;
+	/* error code of the response when expect_pass is false */
+	uint8_t error_code;
 };
 
 static struct isobusfs_cli_test_of_path test_of_patterns[] = {
-	/* expected result \\vol1\dir1\dir2\ */
-	{ "\\\\vol1\\dir1\\dir2", 0, false },
+	/* a directory opened as a file */
+	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
+	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
+	  ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 };
 
 size_t current_of_pattern_test;
@@ -400,6 +404,13 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 	case ISOBUSFS_CLI_STATE_OF_FAIL:
 		if (tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		if (priv->error_code != tp->error_code) {
+			pr_err("pattern test failed: %s: error code %d, expected %d",
+			       tp->path_name, priv->error_code, tp->error_code);
 			ret = -EINVAL;
 			goto test_fail;
 		}
@@ -446,21 +457,49 @@ test_fail:
 	return ret;
 }
 
+static uint32_t isobusfs_cli_calculate_sum(uint8_t *data, size_t size,
+					   uint32_t offset);
+
 struct isobusfs_cli_test_sf_path {
 	const char *path_name;
 	uint8_t flags;
-	uint32_t offset;
+	uint8_t position_mode;
+	int32_t offset;
+	/* file pointer after the seek, also after a failed one */
+	uint32_t position;
+	/* bytes read at that position and compared with the file */
 	uint32_t read_size;
 	bool expect_pass;
+	/* error code of the response when expect_pass is false */
+	uint8_t error_code;
+	/* if not 0, file pointer set with SEEK_SET before the seek under test */
+	uint32_t start;
 };
 
 static struct isobusfs_cli_test_sf_path test_sf_patterns[] = {
-	/* expected result \\vol1\dir1\dir2\ */
-	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, 0, 0, true },
-	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, 10, 0, true },
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_SET, 0, 0, 4, true },
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_SET, 10, 10, 4, true },
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_END, -4, 1020, 4, true },
+	/* a position outside the file, with the file pointer at 0 */
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_SET, -1, 0, 4, false,
+	  ISOBUSFS_ERR_INVALID_REQUESTED_LENGHT },
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_CUR, -1, 0, 4, false,
+	  ISOBUSFS_ERR_INVALID_REQUESTED_LENGHT },
+	{ "\\\\vol1\\dir1\\dir2\\file1k", 0, ISOBUSFS_FA_SEEK_END, 1, 0, 4, false,
+	  ISOBUSFS_ERR_INVALID_REQUESTED_LENGHT },
+	/* SEEK_CUR from file pointer 10 */
+	{ .path_name = "\\\\vol1\\dir1\\dir2\\file1k", .start = 10,
+	  .position_mode = ISOBUSFS_FA_SEEK_CUR, .offset = 4,
+	  .position = 14, .read_size = 4, .expect_pass = true },
+	{ .path_name = "\\\\vol1\\dir1\\dir2\\file1k", .start = 10,
+	  .position_mode = ISOBUSFS_FA_SEEK_CUR, .offset = -11,
+	  .position = 10, .read_size = 4, .expect_pass = false,
+	  .error_code = ISOBUSFS_ERR_INVALID_REQUESTED_LENGHT },
 };
 
 size_t current_sf_pattern_test;
+/* the seek to tp->start is sent, its response not yet handled */
+static bool sf_start_pending;
 
 static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 {
@@ -468,6 +507,7 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 	struct isobusfs_cli_test_sf_path *tp =
 		&test_sf_patterns[current_sf_pattern_test];
 	struct timespec current_time;
+	bool data_ok;
 	int ret;
 
 	clock_gettime(CLOCK_MONOTONIC, &current_time);
@@ -475,6 +515,7 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 	switch (priv->state) {
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
+		sf_start_pending = false;
 		pr_info("Start pattern test: %s", tp->path_name);
 		ret = isobusfs_cli_fa_of_req(priv, tp->path_name,
 					     strlen(tp->path_name), tp->flags);
@@ -483,82 +524,122 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
-	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
-	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
 	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
 			goto test_fail;
 		}
 		break;
-	case ISOBUSFS_CLI_STATE_OF_FAIL:
-		if (tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
-			ret = -EINVAL;
-			goto test_fail;
+	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto close_fail;
 		}
-
-		priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
 		break;
+	case ISOBUSFS_CLI_STATE_OF_FAIL:
+		/* expect_pass is about the seek, the open must succeed */
+		pr_err("pattern test failed: cannot open %s", tp->path_name);
+		ret = -EINVAL;
+		goto test_fail;
 	case ISOBUSFS_CLI_STATE_OF_DONE:
-		if (!tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
-			ret = -EINVAL;
-			goto test_fail;
+		if (tp->start) {
+			sf_start_pending = true;
+			ret = isobusfs_cli_fa_sf_req(priv, priv->handle,
+						     ISOBUSFS_FA_SEEK_SET,
+						     tp->start);
+		} else {
+			ret = isobusfs_cli_fa_sf_req(priv, priv->handle,
+						     tp->position_mode,
+						     tp->offset);
 		}
-
-		ret = isobusfs_cli_fa_sf_req(priv, priv->handle,
-					     ISOBUSFS_FA_SEEK_SET, tp->offset);
 		if (ret)
-			goto test_fail;
+			goto close_fail;
 		break;
 	case ISOBUSFS_CLI_STATE_SF_FAIL:
-		if (tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
+		if (tp->expect_pass || sf_start_pending) {
+			pr_err("pattern test failed: %s: error code %d",
+			       tp->path_name, priv->error_code);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
-		priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
+		if (priv->error_code != tp->error_code) {
+			pr_err("pattern test failed: %s: error code %d, expected %d",
+			       tp->path_name, priv->error_code, tp->error_code);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		/*
+		 * The file pointer must not move on a failed seek
+		 * (ISO/DIS 11783-13:2021 C.3.4.1), the read checks it.
+		 */
+		ret = isobusfs_cli_fa_rf_req(priv, priv->handle, tp->read_size);
+		if (ret)
+			goto close_fail;
 		break;
 	case ISOBUSFS_CLI_STATE_SF_DONE:
+		if (sf_start_pending) {
+			sf_start_pending = false;
+			if (priv->read_offset != tp->start) {
+				pr_err("pattern test failed: %s: position %u, expected %u",
+				       tp->path_name, priv->read_offset,
+				       tp->start);
+				ret = -EINVAL;
+				goto close_fail;
+			}
+
+			ret = isobusfs_cli_fa_sf_req(priv, priv->handle,
+						     tp->position_mode,
+						     tp->offset);
+			if (ret)
+				goto close_fail;
+			break;
+		}
+
 		if (!tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
+			pr_err("pattern test failed: %s: seek did not fail",
+			       tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
-		if (priv->read_offset != tp->offset) {
-			pr_err("Not expected read offset: %s", tp->path_name);
+		if (priv->read_offset != tp->position) {
+			pr_err("pattern test failed: %s: position %u, expected %u",
+			       tp->path_name, priv->read_offset, tp->position);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
-		ret = isobusfs_cli_fa_rf_req(priv, priv->handle,
-			   tp->read_size);
+		ret = isobusfs_cli_fa_rf_req(priv, priv->handle, tp->read_size);
 		if (ret)
-			goto test_fail;
+			goto close_fail;
 		break;
 	case ISOBUSFS_CLI_STATE_RF_FAIL:
-		if (tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
-			ret = -EINVAL;
-			goto test_fail;
-		}
-
-		priv->state = ISOBUSFS_CLI_STATE_TEST_CLEANUP;
-		break;
+		pr_err("pattern test failed: %s: read failed, error code %d",
+		       tp->path_name, priv->error_code);
+		ret = -EINVAL;
+		goto close_fail;
 	case ISOBUSFS_CLI_STATE_RF_DONE:
+		/* the data must be the file content at tp->position */
+		data_ok = priv->read_data_len == tp->read_size &&
+			  isobusfs_cli_calculate_sum(priv->read_data,
+						     priv->read_data_len,
+						     tp->position) ==
+			  isobusfs_cli_calculate_sum(NULL, priv->read_data_len,
+						     tp->position);
 		free(priv->read_data);
 		priv->read_data = NULL;
 
-		if (!tp->expect_pass) {
-			pr_err("pattern test failed: %s", tp->path_name);
+		if (!data_ok) {
+			pr_err("pattern test failed: %s: wrong data at position %u",
+			       tp->path_name, tp->position);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
-		/* fall troth */
+		/* fall through */
 	case ISOBUSFS_CLI_STATE_TEST_CLEANUP:
 		if (priv->handle != ISOBUSFS_FILE_HANDLE_ERROR)
 			isobusfs_cli_fa_cf_req(priv, priv->handle);
@@ -587,6 +668,9 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 
 	return 0;
 
+close_fail:
+	/* do not leave the file open on the server */
+	isobusfs_cli_fa_cf_req(priv, priv->handle);
 test_fail:
 	*complete = true;
 	return ret;
@@ -831,15 +915,17 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 			break;
 		} else if (remaining_size > 0 && priv->read_data_len == 0) {
 			if (tp->read_size > tp->expected_size &&
-			    tp->read_size - remaining_size == tp->expected_size) {
+			    tp->read_size - remaining_size == tp->expected_size &&
+			    priv->error_code == ISOBUSFS_ERR_END_OF_FILE) {
 				/* this is acceptable case when read size
 				 * is larger than actual file size
 				 */
 				pr_info("read test passed: %s. Reached end of file as expected.",
 					tp->path_name);
 			} else {
-				pr_err("read test failed: %s. Server returned zero bytes, but expected more data: %lld",
-				       tp->path_name, (long long)remaining_size);
+				pr_err("read test failed: %s. Server returned zero bytes, error code %d, but expected more data: %lld",
+				       tp->path_name, priv->error_code,
+				       (long long)remaining_size);
 				ret = -EINVAL;
 				goto test_fail;
 			}
