@@ -161,6 +161,7 @@ int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
 			   uint16_t count);
 int isobusfs_cli_fa_sf_req(struct isobusfs_priv *priv, uint8_t handle,
 			   uint8_t position_mode, int32_t offset);
+ssize_t isobusfs_cli_fa_rf_res_data_len(const struct isobusfs_msg *msg);
 
 int isobusfs_cli_send_and_register_fa_of_event(struct isobusfs_priv *priv,
 					     const char *name,

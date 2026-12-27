@@ -137,11 +137,58 @@ int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
 	return ret;
 }
 
+/**
+ * isobusfs_cli_fa_rf_res_data_len() - Data length of a Read File Response.
+ * @msg: Received message to inspect.
+ *
+ * Checks the Count field of a Read File Response against the number of bytes
+ * received, so a caller never reads past the data the server sent. Use it for
+ * a file read, where Count counts bytes. For a directory read Count counts
+ * entries, which this does not check.
+ *
+ * Return: the number of data bytes to use, never more than the response
+ * carries and 0 for an end of file response, or -EBADMSG for a response shorter
+ * than its own header or one that counts more bytes than it carries.
+ */
+ssize_t isobusfs_cli_fa_rf_res_data_len(const struct isobusfs_msg *msg)
+{
+	const struct isobusfs_read_file_response *res =
+		(const struct isobusfs_read_file_response *)msg->buf;
+	size_t received, count;
+
+	if (msg->len < (ssize_t)sizeof(*res)) {
+		pr_warn("read file response too short: %zd", msg->len);
+		return -EBADMSG;
+	}
+
+	/*
+	 * ISO 11783-13:2007 B.9 lets a server leave the parameters after a
+	 * non-zero error code undefined, and C.3.5.1 gives error code 45 when
+	 * the file pointer is already at the end of the file, so a response
+	 * carrying that code read nothing. Ignore its Count rather than
+	 * refuse the response over a field the server never had to fill in.
+	 */
+	if (res->error_code == ISOBUSFS_ERR_END_OF_FILE)
+		return 0;
+
+	received = (size_t)msg->len - sizeof(*res);
+	count = le16toh(res->count);
+
+	if (count > received) {
+		pr_warn("read file response counts %zu bytes, but carries %zu",
+			count, received);
+		return -EBADMSG;
+	}
+
+	return count;
+}
+
 static int isobusfs_cli_fa_rf_res_log(struct isobusfs_priv *priv,
 				      struct isobusfs_msg *msg,
 				      void *ctx, int error)
 {
 	struct isobusfs_read_file_response *res;
+	ssize_t data_len;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_RF_RESP) {
 		pr_warn("invalid state: %i (expected %i)", priv->state,
@@ -164,19 +211,25 @@ static int isobusfs_cli_fa_rf_res_log(struct isobusfs_priv *priv,
 		pr_warn("read file failed with error code: %i", res->error_code);
 		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
 	} else {
-		if (priv->read_data) {
-			pr_err("read data buffer not empty");
-			free(priv->read_data);
-		}
-
-		priv->read_data_len = le16toh(res->count);
-		priv->read_data = malloc(priv->read_data_len);
-		if (!priv->read_data) {
-			pr_err("failed to allocate memory for data");
+		data_len = isobusfs_cli_fa_rf_res_data_len(msg);
+		if (data_len < 0) {
 			priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
 		} else {
-			memcpy(priv->read_data, res->data, priv->read_data_len);
-			priv->state = ISOBUSFS_CLI_STATE_RF_DONE;
+			if (priv->read_data) {
+				pr_err("read data buffer not empty");
+				free(priv->read_data);
+			}
+
+			priv->read_data_len = data_len;
+			priv->read_data = malloc(priv->read_data_len);
+			if (!priv->read_data) {
+				pr_err("failed to allocate memory for data");
+				priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+			} else {
+				memcpy(priv->read_data, res->data,
+				       priv->read_data_len);
+				priv->state = ISOBUSFS_CLI_STATE_RF_DONE;
+			}
 		}
 	}
 

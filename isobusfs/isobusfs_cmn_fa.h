@@ -379,13 +379,17 @@ struct isobusfs_close_file_request {
  *                 9: Failure during a write operation
  *                 43: Out of memory
  *                 44: Any other error
- * @reserved:      Reserved, transmit as 0xFF (6 bytes)
+ * @reserved:      Reserved, transmit as 0xFF (5 bytes)
+ *
+ * Transmission repetition rate: In response to Close File Request message
+ * Data length: 8 bytes
+ * Parameter group number: FS to client, destination-specific
  */
 struct isobusfs_close_file_res {
 	uint8_t fs_function;
 	uint8_t tan;
 	uint8_t error_code;
-	uint8_t reserved[6];
+	uint8_t reserved[5];
 } __attribute__((__packed__));
 
 
