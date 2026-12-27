@@ -513,6 +513,14 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 			goto test_fail;
 		}
 
+		if (priv->handle != ISOBUSFS_FILE_HANDLE_ERROR) {
+			pr_err("pattern test failed: %s: handle %d, expected %d",
+			       tp->path_name, priv->handle,
+			       ISOBUSFS_FILE_HANDLE_ERROR);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
 		priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
 		break;
 	case ISOBUSFS_CLI_STATE_OF_DONE:

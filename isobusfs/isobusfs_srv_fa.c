@@ -456,7 +456,8 @@ send_response:
 					    ISOBUSFS_FA_F_OPEN_FILE_RES);
 	res.tan = req->tan;
 	res.error_code = error_code;
-	res.handle = handle;
+	/* B.10: 255 when no handle could be assigned */
+	res.handle = error_code ? ISOBUSFS_FILE_HANDLE_ERROR : handle;
 	res.attributes = attributes;
 	memset(&res.reserved[0], 0xff, sizeof(res.reserved));
 
