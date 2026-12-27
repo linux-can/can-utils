@@ -112,9 +112,25 @@ test_fail:
 	return ret;
 }
 
+struct isobusfs_cli_test_vs_path {
+	const char *path_name;
+	enum isobusfs_error error_code;
+	/* volume name of a response without error */
+	const char *volume_name;
+};
+
+static struct isobusfs_cli_test_vs_path test_vs_patterns[] = {
+	{ "\\\\vol1", ISOBUSFS_ERR_SUCCESS, "\\\\vol1" },
+	{ "\\\\vol1\\dir1\\dir2", ISOBUSFS_ERR_SUCCESS, "\\\\vol1" },
+	{ "\\\\vol9", ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND, NULL },
+};
+
+size_t current_vs_pattern_test;
+
 static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool *complete)
 {
-	static const char volume_name[] = "\\\\vol1";
+	struct isobusfs_cli_test_vs_path *tp =
+		&test_vs_patterns[current_vs_pattern_test];
 	struct timespec current_time;
 	int ret;
 
@@ -123,9 +139,10 @@ static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool 
 	switch (priv->state) {
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
-
+		pr_info("Start pattern test: %s", tp->path_name);
 		ret = isobusfs_cli_volume_status_req(priv, 0,
-				       sizeof(volume_name) - 1, volume_name);
+						     strlen(tp->path_name),
+						     tp->path_name);
 		if (ret)
 			goto test_fail;
 
@@ -137,7 +154,25 @@ static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool 
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_VOLUME_STATUS_DONE:
-		*complete = true;
+		/* no file is open and no client reported the volume in use */
+		if (priv->error_code != tp->error_code ||
+		    (tp->volume_name &&
+		     (priv->vol_status != ISOBUSFS_VOL_STATUS_PRESENT ||
+		      priv->vol_name_len != strlen(tp->volume_name) ||
+		      strcmp(priv->vol_name, tp->volume_name)))) {
+			pr_err("volume status of %s: error code %d, status %u, name %s, name length %u",
+			       tp->path_name, priv->error_code,
+			       priv->vol_status, priv->vol_name,
+			       priv->vol_name_len);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		current_vs_pattern_test++;
+		if (current_vs_pattern_test >= ARRAY_SIZE(test_vs_patterns))
+			*complete = true;
+		else
+			priv->state = ISOBUSFS_CLI_STATE_SELFTEST;
 		break;
 	default:
 		pr_err("%s:%i: unknown state: %d", __func__, __LINE__, priv->state);
@@ -1222,6 +1257,7 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 
 	current_test = 0;
 	test_running = false;
+	current_vs_pattern_test = 0;
 	current_dir_pattern_test = 0;
 	current_of_pattern_test = 0;
 	current_sf_pattern_test = 0;

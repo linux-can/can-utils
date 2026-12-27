@@ -103,6 +103,10 @@ struct isobusfs_priv {
 	uint8_t fs_version;
 	uint8_t fs_max_open_files;
 	uint8_t fs_caps;
+	/* last Volume Status Response */
+	uint8_t vol_status;
+	uint16_t vol_name_len;
+	char vol_name[ISOBUSFS_MAX_VOLUME_NAME_LENGTH + 1];
 	struct isobusfs_buf_log tx_buf_log;
 	enum isobusfs_cli_state state;
 

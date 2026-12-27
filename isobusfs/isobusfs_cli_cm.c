@@ -29,6 +29,11 @@ int isobusfs_cli_volume_status_req(struct isobusfs_priv *priv,
 
 	memcpy(req.name, volume_name, path_name_length);
 
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
+	/* 0xff is not a valid status: the response has to set it */
+	priv->vol_status = 0xff;
+	priv->vol_name_len = 0;
+	priv->vol_name[0] = '\0';
 	ret = isobusfs_send(priv->sock_main, &req, req_size, &priv->tx_buf_log);
 	if (ret < 0) {
 		ret = -errno;
@@ -201,6 +206,7 @@ static int isobusfs_cli_rx_volume_status_res(struct isobusfs_priv *priv,
 					     struct isobusfs_msg *msg)
 {
 	struct isobusfs_cm_vol_stat_res *vol_status = (void *)msg->buf;
+	size_t name_len, max_len;
 	int ret = 0;
 
 	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_VOLUME_STATUS) {
@@ -208,12 +214,26 @@ static int isobusfs_cli_rx_volume_status_res(struct isobusfs_priv *priv,
 		return 0;
 	}
 
+	/*
+	 * The name is not NUL terminated, and padding can follow it. Copy
+	 * no more than was received and fits, and keep the length the
+	 * server sent.
+	 */
+	priv->vol_name_len = le16toh(vol_status->name_len);
+	max_len = (size_t)msg->len - offsetof(struct isobusfs_cm_vol_stat_res, name);
+	max_len = min(max_len, sizeof(priv->vol_name) - 1);
+	name_len = min((size_t)priv->vol_name_len, max_len);
+
+	memcpy(priv->vol_name, vol_status->name, name_len);
+	priv->vol_name[name_len] = '\0';
+	priv->vol_status = vol_status->volume_status;
+	priv->error_code = vol_status->error_code;
+
 	pr_debug("< rx: volume status: %x, max time before remove %d, error code %d, path name length %d, name %s",
 		 vol_status->volume_status,
 		 vol_status->max_time_before_removal,
 		 vol_status->error_code,
-		 vol_status->name_len,
-		 vol_status->name);
+		 priv->vol_name_len, priv->vol_name);
 
 	priv->state = ISOBUSFS_CLI_STATE_VOLUME_STATUS_DONE;
 
