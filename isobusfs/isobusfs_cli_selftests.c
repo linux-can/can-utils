@@ -1171,6 +1171,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	uint8_t attributes;
 	uint32_t file_size;
 	uint16_t entries = 0;
+	bool dot_entry = false;
 	bool found = false;
 	uint8_t found_attr = 0;
 	size_t pos = 0, data_len;
@@ -1227,6 +1228,8 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 							    &file_time,
 							    &file_size)) {
 			entries++;
+			if (!strcmp(name, ".") || !strcmp(name, ".."))
+				dot_entry = true;
 			if (!strcmp(name, tp->entry_name)) {
 				found = true;
 				found_attr = attributes;
@@ -1242,6 +1245,14 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 			pr_err("directory test failed: %s: Count %u, but %u entries in %zu of %zu bytes",
 			       tp->dir_name, test_rd_count, entries, pos,
 			       data_len);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		/* A.2.3.1: "." and ".." are not reported in a listing */
+		if (dot_entry) {
+			pr_err("directory test failed: \".\" or \"..\" listed in %s",
+			       tp->dir_name);
 			ret = -EINVAL;
 			goto close_fail;
 		}

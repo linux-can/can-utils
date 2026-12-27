@@ -570,6 +570,10 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 					   size_t *entry_name_len,
 					   uint8_t *attributes)
 {
+	/* A.2.3.1: "." and ".." are not reported in a directory listing */
+	if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+		return false;
+
 	if (check_access_with_base(handle->path, entry->d_name, R_OK) != 0)
 		return false;
 
