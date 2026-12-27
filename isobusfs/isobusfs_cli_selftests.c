@@ -407,6 +407,7 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
 			goto test_fail;
@@ -498,6 +499,9 @@ static int isobusfs_cli_test_sf_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
 			goto test_fail;
@@ -703,6 +707,7 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
 			goto test_fail;
