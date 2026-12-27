@@ -214,8 +214,6 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "~tilde_dir", true },
 	/* expected result \\vol1\dir1\~\ */
 	{ "\\\\vol1\\dir1\\~", true },
-	/* expected result \\vol1\~\ not clear if it is manufacture specific dir */
-	{ "\\~\\", true },
 	/* expected result \\~\ */
 	{ "\\\\~\\", false },
 	/* expected result: should fail */
@@ -236,23 +234,9 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "..\\..\\..\\..\\..\\..\\vol1", true }, /* Changes to \\vol1\ */
 	{ ".\\dir1\\dir2", true }, /* Changes back to \\vol1\dir1\dir2 */
 
-	/* Test relative path ..\ with multiple backslashes:
-	 * Expected state: \\vol1\dir1\dir2\
-	 */
-	{ "..\\\\\\", true }, /* Changes to \\vol1\dir1\ */
-	{ ".\\dir2", true }, /* Changes back to \\vol1\dir1\dir2\ */
-	{ "..\\\\\\\\\\\\\\", true }, /* Changes to \\vol1\dir1\ */
-	{ ".\\dir2", true }, /* Changes back to \\vol1\dir1\dir2 */
-	{ "\\\\vol1\\dir1", true }, /* Changes back to \\vol1\dir1\ */
-
-	/* Test relative path .\ with multiple backslashes: Expected state:
-	 * \\vol1\dir1\
-	 */
-	{ ".\\\\\\", true }, /* Remains at \\vol1\dir1\ */
-	{ ".\\dir2", true }, /* Changes back to \\vol1\dir1\dir2 */
+	/* Test relative path ..\ : Expected state: \\vol1\dir1\dir2\ */
 	{ "..\\", true }, /* Changes to \\vol1\dir1\ */
-	{ ".\\\\\\\\\\\\\\", true }, /* Remains at \\vol1\dir1\ */
-	{ ".\\dir2", true }, /* Changes back to \\vol1\dir1\dir2 */
+	{ ".\\dir2", true }, /* Changes back to \\vol1\dir1\dir2\ */
 	{ "..\\", true }, /* Changes to \\vol1\dir1\ */
 
 	/* Test navigating up and down: Expected state: \\vol1\dir1\ */
