@@ -986,6 +986,221 @@ test_fail:
 	return ret;
 }
 
+struct isobusfs_cli_test_dir_entry {
+	const char *dir_name;
+	const char *entry_name;
+	/* attribute bits to compare, and the value they must have */
+	uint8_t attr_mask;
+	uint8_t attr_value;
+};
+
+/*
+ * With the trailing backslash, the Read File Requests return the content of
+ * the directory (ISO/DIS 11783-13:2021 C.3.3.2).
+ */
+static struct isobusfs_cli_test_dir_entry test_dir_entries[] = {
+	{ "\\\\vol1\\dir1\\dir2\\", "file0", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	{ "\\\\vol1\\dir1\\dir2\\", "file1k", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	{ "\\\\vol1\\dir1\\dir2\\", "file1m", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	{ "\\\\vol1\\dir1\\dir2\\", "dir3", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY },
+};
+
+size_t current_dir_entry_test;
+/* Count of the last Read File Response on the directory */
+static uint16_t test_rd_count;
+
+/*
+ * The Count of a Read File Response on a directory handle is a number of
+ * directory entries, not of bytes, so keep all data of the response.
+ */
+static int isobusfs_cli_test_rd_res(struct isobusfs_priv *priv,
+				    struct isobusfs_msg *msg, void *ctx,
+				    int error)
+{
+	struct isobusfs_read_file_response *res;
+	size_t len;
+
+	if (priv->state != ISOBUSFS_CLI_STATE_WAIT_RF_RESP)
+		return 0;
+
+	if (error || msg->len < (ssize_t)sizeof(*res)) {
+		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+		return 0;
+	}
+
+	res = (struct isobusfs_read_file_response *)msg->buf;
+	if (!isobusfs_cli_tan_is_valid(res->tan, priv)) {
+		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+		return 0;
+	}
+
+	if (res->error_code) {
+		priv->error_code = res->error_code;
+		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+		return 0;
+	}
+
+	len = (size_t)msg->len - sizeof(*res);
+	free(priv->read_data);
+	priv->read_data = malloc(len ? len : 1);
+	if (!priv->read_data) {
+		priv->read_data_len = 0;
+		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
+		return 0;
+	}
+
+	memcpy(priv->read_data, res->data, len);
+	priv->read_data_len = len;
+	test_rd_count = le16toh(res->count);
+	priv->state = ISOBUSFS_CLI_STATE_RF_DONE;
+
+	return 0;
+}
+
+static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
+{
+	size_t num_patterns = ARRAY_SIZE(test_dir_entries);
+	struct isobusfs_cli_test_dir_entry *tp =
+		&test_dir_entries[current_dir_entry_test];
+	char name[ISOBUSFS_MAX_DIR_ENTRY_NAME_LENGTH + 1];
+	uint16_t file_date, file_time;
+	struct timespec current_time;
+	uint8_t attributes;
+	uint32_t file_size;
+	uint16_t entries = 0;
+	bool found = false;
+	uint8_t found_attr = 0;
+	size_t pos = 0, data_len;
+	int ret;
+
+	clock_gettime(CLOCK_MONOTONIC, &current_time);
+
+	switch (priv->state) {
+	case ISOBUSFS_CLI_STATE_SELFTEST:
+		test_start_time = current_time;
+		pr_info("Start directory test: %s, entry %s", tp->dir_name,
+			tp->entry_name);
+		ret = isobusfs_cli_fa_of_req(priv, tp->dir_name,
+					     strlen(tp->dir_name),
+					     ISOBUSFS_FA_OPEN_DIR);
+		if (ret)
+			goto test_fail;
+
+		break;
+	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto test_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto close_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_OF_DONE:
+		test_start_time = current_time;
+		ret = isobusfs_cli_send_and_register_fa_rf_event(priv,
+				priv->handle,
+				ISOBUSFS_MAX_DATA_LENGH / ISOBUSFS_MIN_DIR_ENTRY_SIZE,
+				isobusfs_cli_test_rd_res, NULL);
+		if (ret)
+			goto close_fail;
+
+		break;
+	case ISOBUSFS_CLI_STATE_RF_DONE:
+		/*
+		 * Count is a number of entries: all of them must parse, and
+		 * they must fill the data.
+		 */
+		while (entries < test_rd_count &&
+		       isobusfs_cli_extract_directory_entry(priv->read_data,
+							    priv->read_data_len,
+							    &pos, name,
+							    &attributes,
+							    &file_date,
+							    &file_time,
+							    &file_size)) {
+			entries++;
+			if (!strcmp(name, tp->entry_name)) {
+				found = true;
+				found_attr = attributes;
+			}
+		}
+
+		data_len = priv->read_data_len;
+		free(priv->read_data);
+		priv->read_data = NULL;
+		priv->read_data_len = 0;
+
+		if (entries != test_rd_count || pos != data_len) {
+			pr_err("directory test failed: %s: Count %u, but %u entries in %zu of %zu bytes",
+			       tp->dir_name, test_rd_count, entries, pos,
+			       data_len);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (!found) {
+			pr_err("directory test failed: no entry %s in %s",
+			       tp->entry_name, tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if ((found_attr & tp->attr_mask) != tp->attr_value) {
+			pr_err("directory test failed: %s in %s: attributes 0x%02x, expected 0x%02x under mask 0x%02x",
+			       tp->entry_name, tp->dir_name, found_attr,
+			       tp->attr_value, tp->attr_mask);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		test_start_time = current_time;
+		ret = isobusfs_cli_fa_cf_req(priv, priv->handle);
+		if (ret)
+			goto test_fail;
+
+		break;
+	case ISOBUSFS_CLI_STATE_RF_FAIL:
+		pr_err("directory test failed: %s: read failed, error code %d",
+		       tp->dir_name, priv->error_code);
+		ret = -EINVAL;
+		goto close_fail;
+	case ISOBUSFS_CLI_STATE_OF_FAIL:
+	case ISOBUSFS_CLI_STATE_CF_FAIL:
+		pr_err("directory test failed: %s, state %d, error code %d",
+		       tp->dir_name, priv->state, priv->error_code);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_CF_DONE:
+		current_dir_entry_test++;
+
+		if (current_dir_entry_test >= num_patterns)
+			*complete = true;
+		else
+			priv->state = ISOBUSFS_CLI_STATE_SELFTEST;
+
+		break;
+	default:
+		pr_err("%s:%i: unknown state: %d", __func__, __LINE__, priv->state);
+		ret = -EINVAL;
+		goto test_fail;
+	}
+
+	return 0;
+
+close_fail:
+	/* do not leave the directory open on the server */
+	isobusfs_cli_fa_cf_req(priv, priv->handle);
+test_fail:
+	*complete = true;
+	return ret;
+}
+
 struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_connect, "Server connection" },
 	{ isobusfs_cli_test_property_req, "Server property request" },
@@ -995,6 +1210,7 @@ struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_of_req, "Open File request" },
 	{ isobusfs_cli_test_sf_req, "Seek File request" },
 	{ isobusfs_cli_test_rf_req, "Read File request" },
+	{ isobusfs_cli_test_rd_req, "Read directory request" },
 };
 
 void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
@@ -1010,6 +1226,7 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 	current_of_pattern_test = 0;
 	current_sf_pattern_test = 0;
 	current_rf_pattern_test = 0;
+	current_dir_entry_test = 0;
 	priv->run_selftest = true;
 }
 

@@ -190,6 +190,21 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv);
 void isobusfs_cli_run_self_tests(struct isobusfs_priv *priv);
 
 /* isobusfs_cli_int.c */
+
+/*
+ * ISO/DIS 11783-13:2021 B.21 minimal directory entry payload size in bytes:
+ * 1 (name length) + 1 (min name byte) + 1 (attributes) +
+ * 2 (date) + 2 (time) + 4 (size).
+ */
+#define ISOBUSFS_MIN_DIR_ENTRY_SIZE (1 + 1 + 1 + 2 + 2 + 4)
+
+bool isobusfs_cli_extract_directory_entry(const uint8_t *buffer,
+					  size_t buffer_length,
+					  size_t *pos, char *filename,
+					  uint8_t *attributes,
+					  uint16_t *file_date,
+					  uint16_t *file_time,
+					  uint32_t *file_size);
 void isobusfs_cli_int_start(struct isobusfs_priv *priv);
 int isobusfs_cli_interactive(struct isobusfs_priv *priv);
 

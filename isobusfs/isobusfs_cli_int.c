@@ -16,13 +16,6 @@
 #define MAX_COMMAND_LENGTH 256
 
 #define MAX_DISPLAY_FILENAME_LENGTH 100
-/*
- * ISO 11783-13:2021 B.21 minimal directory entry payload size in bytes:
- * 1 (name length) + 1 (min name byte) + 1 (attributes) +
- * 2 (date) + 2 (time) + 4 (size).
- */
-#define ISOBUSFS_MIN_DIR_ENTRY_SIZE (1 + 1 + 1 + 2 + 2 + 4)
-
 struct command_mapping {
 	const char *command;
 	int (*function)(struct isobusfs_priv *priv, const char *options);
@@ -628,13 +621,13 @@ static void convert_to_formatted_time(uint16_t encoded_time,
 	snprintf(formatted_time, 9, "%02d:%02d:%02d", hours, minutes, seconds);
 }
 
-static bool isobusfs_cli_extract_directory_entry(const uint8_t *buffer,
-						 size_t buffer_length,
-						 size_t *pos, char *filename,
-						 uint8_t *attributes,
-						 uint16_t *file_date,
-						 uint16_t *file_time,
-						 uint32_t *file_size)
+bool isobusfs_cli_extract_directory_entry(const uint8_t *buffer,
+					  size_t buffer_length,
+					  size_t *pos, char *filename,
+					  uint8_t *attributes,
+					  uint16_t *file_date,
+					  uint16_t *file_time,
+					  uint32_t *file_size)
 {
 	size_t entry_total_len, copy_len;
 	uint8_t filename_length;
