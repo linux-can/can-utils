@@ -2,24 +2,24 @@
 # SPDX-License-Identifier: LGPL-2.0-only
 # SPDX-FileCopyrightText: 2023 Oleksij Rempel <linux@rempel-privat.de>
 
-mkdir dir1
-mkdir dir1/dir2
-mkdir dir1/dir2/dir3
-mkdir dir1/dir2/dir3/dir4
-mkdir dir1/dir2/dir3/dir5
-mkdir MCMC0683
-mkdir MCMC0683/msd_dir1/msd_dir2
-mkdir MCMC0683/msd_dir1/msd_dir2/~
-mkdir MCMC0683/msd_dir1/msd_dir2/~/~tilde_dir
-mkdir dir1/~
-mkdir dir1/~/~
+# Builds the volume for the selftest of isobusfs-cli in the current
+# directory, which should be empty:
+#
+#   isobusfs-srv -i vcan0 -a 80 -v vol1:<this directory>
+#   isobusfs-cli -i vcan0 -a 90 -r 80, then the command "selftest"
+
+mkdir -p dir1/dir2/dir3/dir4
+mkdir -p dir1/dir2/dir3/dir5
+# Without -n the server uses MCMC0000 as the manufacturer directory.
+mkdir -p MCMC0000/msd_dir1/msd_dir2/~/~tilde_dir
+mkdir -p dir1/~/~
 
 echo "hello" > dir1/dir2/file0
 
-./isobusfs_create_test_file.sh dir1/dir2/file1k 1024
-./isobusfs_create_test_file.sh dir1/dir2/file1m 1048576
+"$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1k 1024
+"$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1m 1048576
 
- File and directory names testing
+# File and directory names testing
 mkdir 'dir1/dir2/special_chars_*?/'
 mkdir 'dir1/dir2/unicode_名字'
 
