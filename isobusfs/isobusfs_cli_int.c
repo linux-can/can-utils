@@ -85,7 +85,7 @@ static int cmd_dmesg(struct isobusfs_priv *priv, const char *options)
 static int cmd_selftest(struct isobusfs_priv *priv, const char *options)
 {
 	pr_int("run selftest\n");
-	priv->run_selftest = true;
+	isobusfs_cli_start_self_tests(priv);
 
 	return 0;
 }

@@ -908,6 +908,22 @@ struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_rf_req, "Read File request" },
 };
 
+void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
+{
+	if (priv->run_selftest) {
+		pr_int("selftest is already running\n");
+		return;
+	}
+
+	current_test = 0;
+	test_running = false;
+	current_dir_pattern_test = 0;
+	current_of_pattern_test = 0;
+	current_sf_pattern_test = 0;
+	current_rf_pattern_test = 0;
+	priv->run_selftest = true;
+}
+
 void isobusfs_cli_run_self_tests(struct isobusfs_priv *priv)
 {
 	if (priv->run_selftest) {

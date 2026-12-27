@@ -186,6 +186,7 @@ int isobusfs_cli_send_and_register_fa_cf_event(struct isobusfs_priv *priv,
 					       void *ctx);
 
 /* isobusfs_cli_selftests.c */
+void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv);
 void isobusfs_cli_run_self_tests(struct isobusfs_priv *priv);
 
 /* isobusfs_cli_int.c */
