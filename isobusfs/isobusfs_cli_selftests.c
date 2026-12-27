@@ -233,6 +233,8 @@ test_fail:
 struct isobusfs_cli_test_dir_path {
 	const char *dir_name;
 	bool expect_pass;
+	/* current directory the server reports after the change, or NULL */
+	const char *current_dir;
 };
 
 static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
@@ -246,18 +248,21 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "..\\dir5", true },
 	/* expected result \\vol1\ */
 	{ "..\\..\\..\\..\\..\\..\\vol1", true },
-	/* expected result \\vol1\~\ */
-	{ "~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\ */
-	{ "~\\msd_dir1\\msd_dir2", true },
-	/* expected result \\vol1\~\ */
-	{ "\\\\vol1\\~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\ */
+	/* expected result \\vol1\MCMC0000\ */
+	{ "~\\", true, "\\\\vol1\\MCMC0000\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\ */
+	{ "~\\msd_dir1\\msd_dir2\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\" },
+	/* expected result \\vol1\MCMC0000\ */
+	{ "\\\\vol1\\~\\", true, "\\\\vol1\\MCMC0000\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\ */
 	{ "\\\\vol1\\~\\msd_dir1\\msd_dir2", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\~\ */
-	{ ".\\~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\~\~tilde_dir */
-	{ "~tilde_dir", true },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\~\ */
+	{ ".\\~\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\~\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\~\~tilde_dir\ */
+	{ "~tilde_dir\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\~\\~tilde_dir\\" },
 	/* expected result \\vol1\dir1\~\ */
 	{ "\\\\vol1\\dir1\\~", true },
 	/* expected result \\~\ */
@@ -291,20 +296,20 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	/* prepare for tilde tests */
 	{ "\\\\vol1\\", true }, /* Set server path to \\vol1\ */
 	/* Tilde used correctly at the beginning of a path */
-	{ "~\\", true }, /* Replace with the manufacturer-specific directory on
-			  * the current volume
-			  */
+	/* Replace with the manufacturer-specific directory on the current
+	 * volume
+	 */
+	{ "~\\", true, "\\\\vol1\\MCMC0000\\" },
 	/* Tilde used correctly after a volume name */
-	{ "\\\\vol1\\~\\", true }, /* Replace ~ with the manufacturer-specific
-				    * directory on vol1
-				    */
+	/* Replace ~ with the manufacturer-specific directory on vol1 */
+	{ "\\\\vol1\\~\\", true, "\\\\vol1\\MCMC0000\\" },
 
 	/* Tilde used in non-root locations, treated as a regular directory */
 	{ "\\\\vol1\\dir1\\~", true }, /* Treated as a regular directory named
 					* '~' under \\vol1\dir1\
 					*/
 	{ ".\\~\\", true }, /* Treated as a regular directory named '~' in the
-			     * current directory: \\vol1\dir1\~\
+			     * current directory: \\vol1\dir1\~\~\
 			     */
 
 	/* Tilde used with a specific manufacturer directory at the root */
@@ -316,11 +321,13 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 					 * path on vol1
 					 */
 	{ ".\\~\\", true }, /* Treated as a regular directory named '~' in the
-			     * current directory: \\vol1\~\msd_dir1\msd_dir2\~\
+			     * current directory:
+			     * \\vol1\MCMC0000\msd_dir1\msd_dir2\~\
 			     */
 	{ "~tilde_dir", true }, /* Treated as a regular directory named
 				 * '~tilde_dir' in the current directory:
-				 * \\vol1\~\msd_dir1\msd_dir2\~\~tilde_dir\
+				 * \\vol1\MCMC0000\msd_dir1\msd_dir2\~\
+				 * ~tilde_dir\
 				 */
 	/* Invalid usage of tilde at non-root locations (as a
 	 * manufacturer-specific directory)
@@ -380,6 +387,34 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 			ret = -EINVAL;
 			goto test_fail;
 		}
+
+		if (tp->current_dir) {
+			test_start_time = current_time;
+			ret = isobusfs_cli_get_current_dir_req(priv);
+			if (ret)
+				goto test_fail;
+			break;
+		}
+		goto next_pattern;
+	case ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto test_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL:
+		pr_err("no current directory after %s", tp->dir_name);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE:
+		if (strcmp(priv->current_dir, tp->current_dir)) {
+			pr_err("current directory after %s: %s, expected %s",
+			       tp->dir_name, priv->current_dir,
+			       tp->current_dir);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+next_pattern:
 		current_dir_pattern_test++;
 
 		if (current_dir_pattern_test >= num_patterns) {

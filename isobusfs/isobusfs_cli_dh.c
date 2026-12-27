@@ -146,6 +146,7 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 						      ISOBUSFS_DH_F_GET_CURRENT_DIR_REQ);
 	req.tan = isobusfs_cli_get_next_tan(priv);
 	memset(req.reserved, 0xff, sizeof(req.reserved));
+	priv->current_dir[0] = '\0';
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req), &priv->tx_buf_log);
 	if (ret < 0) {
@@ -241,6 +242,7 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
 		return 0;
 	}
+	memcpy(priv->current_dir, str, sizeof(priv->current_dir));
 
 	total_space = le32toh(res->total_space);
 	free_space = le32toh(res->free_space);

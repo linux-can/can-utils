@@ -92,14 +92,6 @@ int isobusfs_path_to_linux_path(struct isobusfs_srv_priv *priv,
 			linux_path_size - strlen(linux_path) - 1);
 
 
-	if (isobusfs_path_pos + 3 < isobusfs_path_size && strncmp(vol_end, "\\~\\", 3) == 0) {
-		strncat(linux_path, "/", linux_path_size - strlen(linux_path) - 1);
-		/* convert tilde to manufacturer-specific directory */
-		strncat(linux_path, priv->mfs_dir,
-			linux_path_size - strlen(linux_path) - 1);
-		vol_end += 2;
-	}
-
 	/* Replace backslashes with forward slashes for the rest of the path */
 	ptr = linux_path + strlen(linux_path);
 	while (vol_end < isobusfs_path + isobusfs_path_size && *vol_end) {
@@ -281,53 +273,6 @@ static int isobusfs_validate_path_chars(const char *path, size_t size)
 		if (isobusfs_is_forbidden_char(ch))
 			return -EINVAL;
 	}
-	return 0;
-}
-
-static int isobusfs_handle_path_prefix(const char *current_dir,
-				       size_t current_dir_len,
-				       const char *rel_path,
-				       size_t rel_path_size,
-				       size_t *rel_path_pos, char *abs_path,
-				       size_t abs_path_size,
-				       size_t *abs_path_pos)
-{
-	if (strncmp(rel_path, "~\\", 2) == 0) {
-		size_t vol_len;
-		const char *vol_end;
-
-		vol_end = isobusfs_srv_get_volume_end(current_dir,
-						      current_dir_len);
-		if (!vol_end)
-			return -EINVAL;
-
-		vol_len = vol_end - current_dir;
-		strncpy(abs_path, current_dir, vol_len);
-		abs_path[vol_len] = '\\';
-		*abs_path_pos = vol_len + 1;
-	} else if (strncmp(rel_path, "\\\\", 2) == 0) {
-		/* Too many back slashes, drop it. */
-		if (rel_path[2] == '\\')
-			return -EINVAL;
-
-		strncpy(abs_path, rel_path, 2);
-		*abs_path_pos = 2;
-		*rel_path_pos = 2;
-	} else {
-		strncpy(abs_path, current_dir, abs_path_size);
-		*abs_path_pos = current_dir_len;
-		if (abs_path[*abs_path_pos - 1] != '\\') {
-			if (*abs_path_pos < abs_path_size - 1) {
-				abs_path[*abs_path_pos] = '\\';
-				*abs_path_pos += 1;
-			} else {
-				return -ENOMEM;
-			}
-		}
-		if (rel_path[*rel_path_pos] == '\\')
-			*rel_path_pos += 1;
-	}
-
 	return 0;
 }
 
@@ -605,6 +550,103 @@ static int isobusfs_handle_relative_path(const char *rel_path,
 	return 0;
 }
 
+/*
+ * Replace a "~\" at *rel_path_pos with the manufacturer-specific directory.
+ * Anything else is left for the caller.
+ */
+static int isobusfs_handle_mfs_dir(const char *mfs_dir, const char *rel_path,
+				   size_t rel_path_size, size_t *rel_path_pos,
+				   char *abs_path, size_t abs_path_size,
+				   size_t *abs_path_pos)
+{
+	size_t len = strlen(mfs_dir);
+
+	if (*rel_path_pos + 2 > rel_path_size ||
+	    strncmp(&rel_path[*rel_path_pos], "~\\", 2) != 0)
+		return 0;
+
+	if (*abs_path_pos + len + 1 >= abs_path_size)
+		return -ENOMEM;
+
+	memcpy(&abs_path[*abs_path_pos], mfs_dir, len);
+	abs_path[*abs_path_pos + len] = '\\';
+	*abs_path_pos += len + 1;
+	*rel_path_pos += 2;
+
+	return 0;
+}
+
+static int isobusfs_handle_path_prefix(const char *mfs_dir,
+				       const char *current_dir,
+				       size_t current_dir_len,
+				       const char *rel_path,
+				       size_t rel_path_size,
+				       size_t *rel_path_pos, char *abs_path,
+				       size_t abs_path_size,
+				       size_t *abs_path_pos)
+{
+	int ret;
+
+	if (strncmp(rel_path, "~\\", 2) == 0) {
+		size_t vol_len;
+		const char *vol_end;
+
+		vol_end = isobusfs_srv_get_volume_end(current_dir,
+						      current_dir_len);
+		if (!vol_end)
+			return -EINVAL;
+
+		vol_len = vol_end - current_dir;
+		strncpy(abs_path, current_dir, vol_len);
+		abs_path[vol_len] = '\\';
+		*abs_path_pos = vol_len + 1;
+
+		return isobusfs_handle_mfs_dir(mfs_dir, rel_path, rel_path_size,
+					       rel_path_pos, abs_path,
+					       abs_path_size, abs_path_pos);
+	} else if (strncmp(rel_path, "\\\\", 2) == 0) {
+		/* Too many back slashes, drop it. */
+		if (rel_path[2] == '\\')
+			return -EINVAL;
+
+		strncpy(abs_path, rel_path, 2);
+		*abs_path_pos = 2;
+		*rel_path_pos = 2;
+
+		/* copy the volume name, a "~\" can follow it */
+		if (rel_path_size <= 2 || rel_path[2] == '\0' ||
+		    isobusfs_is_dot_directive(rel_path, rel_path_size,
+					      rel_path_pos))
+			return 0;
+
+		ret = isobusfs_process_path_segment(rel_path, rel_path_size,
+						    rel_path_pos, abs_path,
+						    abs_path_size,
+						    abs_path_pos);
+		if (ret)
+			return ret;
+
+		return isobusfs_handle_mfs_dir(mfs_dir, rel_path, rel_path_size,
+					       rel_path_pos, abs_path,
+					       abs_path_size, abs_path_pos);
+	} else {
+		strncpy(abs_path, current_dir, abs_path_size);
+		*abs_path_pos = current_dir_len;
+		if (abs_path[*abs_path_pos - 1] != '\\') {
+			if (*abs_path_pos < abs_path_size - 1) {
+				abs_path[*abs_path_pos] = '\\';
+				*abs_path_pos += 1;
+			} else {
+				return -ENOMEM;
+			}
+		}
+		if (rel_path[*rel_path_pos] == '\\')
+			*rel_path_pos += 1;
+	}
+
+	return 0;
+}
+
 int isobusfs_convert_relative_to_absolute(struct isobusfs_srv_priv *priv,
 					  const char *current_dir,
 					  const char *rel_path,
@@ -630,7 +672,8 @@ int isobusfs_convert_relative_to_absolute(struct isobusfs_srv_priv *priv,
 	if (current_dir_len == 0)
 		return -EINVAL;
 
-	ret = isobusfs_handle_path_prefix(current_dir, current_dir_len,
+	ret = isobusfs_handle_path_prefix(priv->mfs_dir, current_dir,
+					  current_dir_len,
 					  rel_path, rel_path_size,
 					  &rel_path_pos, abs_path,
 					  abs_path_size, &abs_path_pos);
