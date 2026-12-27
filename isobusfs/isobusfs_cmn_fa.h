@@ -161,6 +161,10 @@ struct isobusfs_fa_openf_res {
  * @handle:          Handle (1 byte) (see B.10)
  * @position_mode:   Position mode (1 byte) (see B.17)
  * @offset:          Offset (4 bytes) (see B.18)
+ *
+ * Transmission repetition rate: On request
+ * Data length: 8 bytes
+ * Parameter group number: Client to FS, destination-specific
  */
 struct isobusfs_fa_seekf_req {
 	uint8_t fs_function;
@@ -171,7 +175,7 @@ struct isobusfs_fa_seekf_req {
 } __attribute__((__packed__));
 
 /**
- * C.3.4.2 Seek File Response
+ * C.3.4.3 Seek File Response
  * struct isobusfs_fa_seekf_res - Seek File Response structure
  * @fs_function:     Function and command (1 byte)
  *                   Bits 7-4: 0b0010 (Command - File Access) (see B.1)
@@ -188,6 +192,10 @@ struct isobusfs_fa_seekf_req {
  *                   45: File pointer at end of file
  * @reserved:        Reserved, transmit as 0xFF (1 byte)
  * @position:        Position (4 bytes) (see B.19)
+ *
+ * Transmission repetition rate: In response to Seek File Request message
+ * Data length: 8 bytes
+ * Parameter group number: FS to client, destination-specific
  */
 struct isobusfs_fa_seekf_res {
 	uint8_t fs_function;
@@ -316,7 +324,7 @@ struct isobusfs_write_file_request {
  *                 0: Success
  *                 1: Access denied
  *                 5: Invalid Handle
- *                 8: Volume out of space
+ *                 8: Volume out of free space
  *                 9: Failure during a write operation
  *                43: Out of memory
  *                44: Any other error
@@ -358,7 +366,7 @@ struct isobusfs_close_file_request {
 
 /**
  * C.3.7.2 Close File Response
- * struct isobusfs_close_file_response - Close File Response structure
+ * struct isobusfs_close_file_res - Close File Response structure
  * @fs_function:   Function and command (1 byte)
  *                 Bits 7-4: 0b0010 (Command: File Access, see B.1)
  *                 Bits 3-0: 0b0100 (Function: Close File, see B.2)
@@ -367,7 +375,7 @@ struct isobusfs_close_file_request {
  *                 0: Success
  *                 1: Access denied
  *                 5: Invalid Handle
- *                 8: Volume out of space
+ *                 8: Volume out of free space
  *                 9: Failure during a write operation
  *                 43: Out of memory
  *                 44: Any other error

@@ -162,7 +162,7 @@ struct isobusfs_get_file_attributes_request {
  * @file_size:   File size (4 bytes) (see B.26)
  *
  * Transmission repetition rate: In response to Get File Attributes Request message
- * Data length: Variable
+ * Data length: 8 bytes
  * Parameter group number: FS to client, destination-specific
  */
 struct isobusfs_get_file_attributes_response {
@@ -216,8 +216,8 @@ struct isobusfs_set_file_attributes_request {
  *               44: Any other error
  * @reserved:    Reserved, transmit as 0xFF (5 bytes)
  *
- * Transmission repetition rate: In response to Get File Attributes Request message
- * Data length: Variable
+ * Transmission repetition rate: In response to Set File Attributes Request message
+ * Data length: 8 bytes
  * Parameter group number: FS to client, destination-specific
  */
 struct isobusfs_set_file_attributes_response {
@@ -249,7 +249,7 @@ struct isobusfs_get_file_date_time_request {
 } __attribute__((__packed__));
 
 /**
- * C.4.6.2 Get File Date & Time Response
+ * C.4.6.3 Get File Date & Time Response
  * struct isobusfs_get_file_date_time_response - Get File Date & Time Response structure
  * @fs_function: Function and command (1 byte)
  *               Bits 7-4: 0b0011 (Command - File Handling, see B.1)
