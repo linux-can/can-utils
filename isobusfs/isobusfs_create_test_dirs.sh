@@ -13,6 +13,8 @@ mkdir -p dir1/dir2/dir3/dir5
 # Without -n the server uses MCMC0000 as the manufacturer directory.
 mkdir -p MCMC0000/msd_dir1/msd_dir2/~/~tilde_dir
 mkdir -p dir1/~/~
+# A plain directory "~" in the root, addressed by "\~\".
+mkdir '~'
 
 echo "hello" > dir1/dir2/file0
 

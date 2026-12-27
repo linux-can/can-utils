@@ -629,6 +629,24 @@ static int isobusfs_handle_path_prefix(const char *mfs_dir,
 		return isobusfs_handle_mfs_dir(mfs_dir, rel_path, rel_path_size,
 					       rel_path_pos, abs_path,
 					       abs_path_size, abs_path_pos);
+	} else if (rel_path[0] == '\\') {
+		/* a single "\" starts at the root of the current volume */
+		size_t vol_len;
+		const char *vol_end;
+
+		vol_end = isobusfs_srv_get_volume_end(current_dir,
+						      current_dir_len);
+		if (!vol_end)
+			return -EINVAL;
+
+		vol_len = vol_end - current_dir;
+		if (vol_len + 1 >= abs_path_size)
+			return -ENOMEM;
+
+		strncpy(abs_path, current_dir, vol_len);
+		abs_path[vol_len] = '\\';
+		*abs_path_pos = vol_len + 1;
+		*rel_path_pos = 1;
 	} else {
 		strncpy(abs_path, current_dir, abs_path_size);
 		*abs_path_pos = current_dir_len;
@@ -640,8 +658,6 @@ static int isobusfs_handle_path_prefix(const char *mfs_dir,
 				return -ENOMEM;
 			}
 		}
-		if (rel_path[*rel_path_pos] == '\\')
-			*rel_path_pos += 1;
 	}
 
 	return 0;

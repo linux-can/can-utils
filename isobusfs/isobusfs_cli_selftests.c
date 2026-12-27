@@ -329,17 +329,15 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 				 * \\vol1\MCMC0000\msd_dir1\msd_dir2\~\
 				 * ~tilde_dir\
 				 */
-	/* Invalid usage of tilde at non-root locations (as a
-	 * manufacturer-specific directory)
+	/* A single "\" starts at the root of the current volume. In the
+	 * root, "~" is a plain directory name.
 	 */
-	{ "\\~\\", false }, /* Incorrect usage of tilde at non-root, expected
-			     * to fail
-			     */ 
-	{ "\\\\~\\", false }, /* Incorrect usage of tilde at non-root, expected
-			       * to fail
-			       */
+	{ "\\~\\", true, "\\\\vol1\\~\\" },
+	{ "\\dir1\\dir2\\", true, "\\\\vol1\\dir1\\dir2\\" },
+	{ "\\", true, "\\\\vol1\\" },
+	{ "\\\\~\\", false }, /* a volume named "~", which does not exist */
 
-	/* Test invalid or ambiguous paths: Expected state: \\vol1\dir1\ */
+	/* Test invalid or ambiguous paths: Expected state: \\vol1\ */
 	{ "\\\\\\\\\\\\\\\\", false }, /* Invalid path, should fail */
 
 	/* Set back to dir1 for other tests: Expected state: \\vol1\dir1\ */
@@ -449,6 +447,8 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	/* a directory opened as a file */
 	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
+	/* a single "\" starts at the root of the current volume */
+	{ "\\dir1\\dir2\\file0", 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
 	  ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 };
