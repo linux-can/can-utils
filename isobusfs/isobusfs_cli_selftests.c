@@ -85,6 +85,17 @@ static int isobusfs_cli_test_property_req(struct isobusfs_priv *priv, bool *comp
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_GET_FS_PROPERTIES_DONE:
+		/*
+		 * ISO/DIS 11783-13:2021 B.5 defines versions 0 to 4, 255 only
+		 * for a client, and B.6 at least 2 simultaneously open files.
+		 */
+		if (priv->fs_version > 4 || priv->fs_max_open_files < 2) {
+			pr_err("FS properties: version %u, max open files %u",
+			       priv->fs_version, priv->fs_max_open_files);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
 		*complete = true;
 		break;
 	default:
