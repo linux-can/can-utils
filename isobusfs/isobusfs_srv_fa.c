@@ -363,6 +363,20 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 	return 0;
 }
 
+/* B.15 bits of an opened handle that the server sets today */
+static uint8_t isobusfs_srv_handle_attributes(struct isobusfs_srv_handles *hdl)
+{
+	uint8_t attributes = 0;
+	struct stat st;
+
+	if (fstat(hdl->fd, &st) == 0 && S_ISDIR(st.st_mode))
+		attributes |= ISOBUSFS_ATTR_DIRECTORY;
+	if (access(hdl->path, W_OK) != 0)
+		attributes |= ISOBUSFS_ATTR_READ_ONLY;
+
+	return attributes;
+}
+
 static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 					 struct isobusfs_msg *msg)
 {
@@ -371,6 +385,8 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	uint16_t name_len = le16toh(req->name_len);
 	struct isobusfs_srv_client *client;
 	struct isobusfs_fa_openf_res res;
+	struct isobusfs_srv_handles *hdl;
+	uint8_t attributes = 0;
 	uint8_t error_code = 0;
 	uint8_t access_type;
 	size_t abs_path_len;
@@ -428,6 +444,12 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 						       &handle);
 	}
 
+	if (!error_code) {
+		hdl = isobusfs_srv_get_handle(priv, handle);
+		if (hdl)
+			attributes = isobusfs_srv_handle_attributes(hdl);
+	}
+
 send_response:
 	res.fs_function =
 		isobusfs_cg_function_to_buf(ISOBUSFS_CG_FILE_ACCESS,
@@ -435,6 +457,7 @@ send_response:
 	res.tan = req->tan;
 	res.error_code = error_code;
 	res.handle = handle;
+	res.attributes = attributes;
 	memset(&res.reserved[0], 0xff, sizeof(res.reserved));
 
 	/* send to socket */

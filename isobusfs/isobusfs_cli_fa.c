@@ -460,6 +460,7 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 	} else {
 		priv->state = ISOBUSFS_CLI_STATE_OF_DONE;
 		priv->handle = res->handle;
+		priv->attributes = res->attributes;
 	}
 
 	pr_debug("< rx: Open File Response. Error code: %i",

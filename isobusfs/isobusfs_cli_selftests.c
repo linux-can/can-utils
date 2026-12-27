@@ -455,11 +455,14 @@ struct isobusfs_cli_test_of_path {
 	bool expect_pass;
 	/* error code of the response when expect_pass is false */
 	uint8_t error_code;
+	/* the opened handle is a directory, B.15 bit 4 */
+	bool is_dir;
 };
 
 static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	/* a directory opened as a file */
 	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
+	{ "\\\\vol1\\dir1\\dir2", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
 	/* a single "\" starts at the root of the current volume */
 	{ "\\dir1\\dir2\\file0", 0, true },
@@ -515,6 +518,13 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 	case ISOBUSFS_CLI_STATE_OF_DONE:
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		if (!!(priv->attributes & ISOBUSFS_ATTR_DIRECTORY) != tp->is_dir) {
+			pr_err("pattern test failed: %s: attributes 0x%02x",
+			       tp->path_name, priv->attributes);
 			ret = -EINVAL;
 			goto test_fail;
 		}
