@@ -546,6 +546,26 @@ static int check_access_with_base(const char *base_dir,
 }
 
 /*
+ * A.2.2.1: a name has no character 0x00 to 0x1F, 0x7F, '\', '*' or '?'.
+ * 0x80 to 0x9F are not checked: the encoding of names is not given, and in
+ * UTF-8 such bytes are part of valid characters. Unlike
+ * isobusfs_validate_path_chars(), '<', '>' and '|' are allowed: A.2.2.1 only
+ * keeps a client from creating such names.
+ */
+static bool isobusfs_srv_is_valid_name(const char *name)
+{
+	const unsigned char *p;
+
+	for (p = (const unsigned char *)name; *p; p++) {
+		if (*p < 0x20 || *p == 0x7f || *p == '\\' || *p == '*' ||
+		    *p == '?')
+			return false;
+	}
+
+	return true;
+}
+
+/*
  * ISO 11783-13:2021 B.21 and B.15:
  * Filters directory entries that can be returned in a Read File response
  * for directory handles while collecting the attributes and name length.
@@ -572,6 +592,10 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 {
 	/* A.2.3.1: "." and ".." are not reported in a directory listing */
 	if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+		return false;
+
+	/* a client could not address such an entry */
+	if (!isobusfs_srv_is_valid_name(entry->d_name))
 		return false;
 
 	if (check_access_with_base(handle->path, entry->d_name, R_OK) != 0)

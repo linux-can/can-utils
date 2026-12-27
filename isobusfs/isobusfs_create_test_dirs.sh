@@ -23,6 +23,12 @@ echo "hello" > dir1/dir2/file0
 
 # File and directory names testing
 mkdir 'dir1/dir2/special_chars_*?/'
+touch 'dir1/dir2/back\slash'
+touch 'dir1/dir2/star*'
+touch 'dir1/dir2/question?'
+touch $'dir1/dir2/control\001'
+touch $'dir1/dir2/delete\177'
+touch 'dir1/dir2/with space'
 mkdir 'dir1/dir2/unicode_名字'
 
 # Define the long suffix for the filenames

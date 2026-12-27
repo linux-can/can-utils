@@ -1106,7 +1106,24 @@ static struct isobusfs_cli_test_dir_entry test_dir_entries[] = {
 	{ "\\\\vol1\\dir1\\dir2\\", "file1m", ISOBUSFS_ATTR_DIRECTORY, 0 },
 	{ "\\\\vol1\\dir1\\dir2\\", "dir3", ISOBUSFS_ATTR_DIRECTORY,
 	  ISOBUSFS_ATTR_DIRECTORY },
+	/* a space and UTF-8 characters are valid in a name */
+	{ "\\\\vol1\\dir1\\dir2\\", "with space", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	{ "\\\\vol1\\dir1\\dir2\\", "unicode_名字", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY },
 };
+
+/* A.2.2.1: a name has no byte below 0x20, no 0x7F, '\', '*' or '?' */
+static bool isobusfs_cli_test_is_bad_name(const char *name)
+{
+	const unsigned char *p;
+
+	for (p = (const unsigned char *)name; *p; p++) {
+		if (*p < 0x20 || *p == 0x7f)
+			return true;
+	}
+
+	return strpbrk(name, "\\*?") != NULL;
+}
 
 size_t current_dir_entry_test;
 /* Count of the last Read File Response on the directory */
@@ -1172,6 +1189,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	uint32_t file_size;
 	uint16_t entries = 0;
 	bool dot_entry = false;
+	bool bad_name = false;
 	bool found = false;
 	uint8_t found_attr = 0;
 	size_t pos = 0, data_len;
@@ -1230,6 +1248,8 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 			entries++;
 			if (!strcmp(name, ".") || !strcmp(name, ".."))
 				dot_entry = true;
+			if (isobusfs_cli_test_is_bad_name(name))
+				bad_name = true;
 			if (!strcmp(name, tp->entry_name)) {
 				found = true;
 				found_attr = attributes;
@@ -1252,6 +1272,13 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		/* A.2.3.1: "." and ".." are not reported in a listing */
 		if (dot_entry) {
 			pr_err("directory test failed: \".\" or \"..\" listed in %s",
+			       tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (bad_name) {
+			pr_err("directory test failed: a name A.2.2.1 excludes listed in %s",
 			       tp->dir_name);
 			ret = -EINVAL;
 			goto close_fail;
