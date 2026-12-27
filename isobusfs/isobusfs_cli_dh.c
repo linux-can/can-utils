@@ -168,10 +168,11 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
  * The length is bounded by the size of the destination and the result is NUL
  * terminated. Expects a received message; a request that timed out without
  * one is filtered by the callers. Returns -EBADMSG for a message too short
- * to hold the fixed part of the response, or claiming a path name longer
- * than it carries, and -EINVAL for a destination with no room for the
- * terminator. A destination as large as the maximum transfer can deliver
- * never reaches the bound by name_size; that bound is belt and braces.
+ * to hold the fixed part of the response, claiming a path name longer than
+ * it carries or holding a NUL within that length, and -EINVAL for a
+ * destination with no room for the terminator. A destination as large as
+ * the maximum transfer can deliver never reaches the bound by name_size;
+ * that bound is belt and braces.
  */
 int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
 				    char *name, size_t name_size)
@@ -194,6 +195,12 @@ int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
 	if (len > received) {
 		pr_warn("path name length %zu, but only %zu bytes received",
 			len, received);
+		return -EBADMSG;
+	}
+
+	/* B.12 counts the characters of the path, not a NUL terminator */
+	if (memchr(res->name, '\0', len)) {
+		pr_warn("path name contains a NUL character");
 		return -EBADMSG;
 	}
 

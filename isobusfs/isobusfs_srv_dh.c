@@ -175,7 +175,7 @@ static int isobusfs_srv_dh_current_dir_res(struct isobusfs_srv_priv *priv,
 	}
 
 	fixed_res_size = sizeof(*res);
-	str_len = strlen(client->current_dir) + 1;
+	str_len = strlen(client->current_dir);
 	buf_size = fixed_res_size + str_len;
 
 	if (buf_size > ISOBUSFS_MAX_TRANSFER_LENGH) {
