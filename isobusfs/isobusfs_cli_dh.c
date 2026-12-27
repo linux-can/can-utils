@@ -51,6 +51,7 @@ int isobusfs_cli_ccd_req(struct isobusfs_priv *priv, const char *name,
 		       padding_size);
 	}
 
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_CCD_RESP;
 	ret = isobusfs_send(priv->sock_main, req, req_len, &priv->tx_buf_log);
 	if (ret < 0) {

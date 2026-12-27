@@ -235,6 +235,8 @@ struct isobusfs_cli_test_dir_path {
 	bool expect_pass;
 	/* current directory the server reports after the change, or NULL */
 	const char *current_dir;
+	/* error code of a change that fails, not checked if 0 */
+	enum isobusfs_error error_code;
 };
 
 static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
@@ -265,8 +267,8 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\~\\~tilde_dir\\" },
 	/* expected result \\vol1\dir1\~\ */
 	{ "\\\\vol1\\dir1\\~", true },
-	/* expected result \\~\ */
-	{ "\\\\~\\", false },
+	/* a volume named "~", which does not exist */
+	{ "\\\\~\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 	/* expected result: should fail */
 	{ "\\\\\\\\\\\\\\\\", false },
 	/* Set back to dir1 for other test. Expected result \\vol1\dir1\ */
@@ -335,7 +337,13 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "\\~\\", true, "\\\\vol1\\~\\" },
 	{ "\\dir1\\dir2\\", true, "\\\\vol1\\dir1\\dir2\\" },
 	{ "\\", true, "\\\\vol1\\" },
-	{ "\\\\~\\", false }, /* a volume named "~", which does not exist */
+	/* a volume named "~", which does not exist */
+	{ "\\\\~\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	/* volume names that only begin like "vol1" or extend it */
+	{ "\\\\vol\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	{ "\\\\vol11\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	/* a directory that does not exist */
+	{ "\\no_such_dir\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 
 	/* Test invalid or ambiguous paths: Expected state: \\vol1\ */
 	{ "\\\\\\\\\\\\\\\\", false }, /* Invalid path, should fail */
@@ -382,6 +390,12 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 			goto test_fail;
 		} else if (!tp->expect_pass && !fail) {
 			pr_err("pattern test failed: %s", tp->dir_name);
+			ret = -EINVAL;
+			goto test_fail;
+		} else if (fail && tp->error_code &&
+			   priv->error_code != tp->error_code) {
+			pr_err("%s: error code %d, expected %d", tp->dir_name,
+			       priv->error_code, tp->error_code);
 			ret = -EINVAL;
 			goto test_fail;
 		}

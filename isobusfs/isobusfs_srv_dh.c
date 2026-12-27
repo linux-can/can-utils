@@ -78,7 +78,7 @@ int isobusfs_path_to_linux_path(struct isobusfs_srv_priv *priv,
 	if (!volume) {
 		pr_err("%s: invalid path %s. Can't find volume\n",
 		       __func__, isobusfs_path);
-		return -ENODEV;
+		return -ENOENT;
 	}
 
 	/* Copy the volume's Linux path to the output buffer */
