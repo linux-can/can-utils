@@ -449,6 +449,26 @@ test_fail:
 	return ret;
 }
 
+/*
+ * B.15 bits 7 to 5 of the test volume: case-sensitive from FS version 3 on,
+ * not removable (isobusfs_create_test_dirs.sh), long filenames. A server
+ * started with --removable-volume fails tests 6 and 9.
+ */
+static uint8_t isobusfs_cli_test_volume_attr(struct isobusfs_priv *priv)
+{
+	uint8_t attributes = ISOBUSFS_ATTR_NOT_REMOVABLE |
+			     ISOBUSFS_ATTR_LONG_FILENAME;
+
+	if (priv->fs_version >= 3)
+		attributes |= ISOBUSFS_ATTR_CASE_SENSITIVE;
+
+	return attributes;
+}
+
+#define ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK \
+	(ISOBUSFS_ATTR_CASE_SENSITIVE | ISOBUSFS_ATTR_NOT_REMOVABLE | \
+	 ISOBUSFS_ATTR_LONG_FILENAME)
+
 struct isobusfs_cli_test_of_path {
 	const char *path_name;
 	uint8_t flags;
@@ -537,7 +557,9 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 			goto test_fail;
 		}
 
-		if (!!(priv->attributes & ISOBUSFS_ATTR_DIRECTORY) != tp->is_dir) {
+		if (!!(priv->attributes & ISOBUSFS_ATTR_DIRECTORY) != tp->is_dir ||
+		    (priv->attributes & ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK) !=
+		    isobusfs_cli_test_volume_attr(priv)) {
 			pr_err("pattern test failed: %s: attributes 0x%02x",
 			       tp->path_name, priv->attributes);
 			ret = -EINVAL;
@@ -1228,6 +1250,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	uint16_t entries = 0;
 	bool dot_entry = false;
 	bool bad_name = false;
+	bool bad_volume_attr = false;
 	bool found = false;
 	uint8_t found_attr = 0;
 	size_t pos = 0, data_len;
@@ -1296,6 +1319,9 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 				dot_entry = true;
 			if (isobusfs_cli_test_is_bad_name(name))
 				bad_name = true;
+			if ((attributes & ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK) !=
+			    isobusfs_cli_test_volume_attr(priv))
+				bad_volume_attr = true;
 			if (tp->entry_name && !strcmp(name, tp->entry_name)) {
 				found = true;
 				found_attr = attributes;
@@ -1326,6 +1352,13 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		if (bad_name) {
 			pr_err("directory test failed: a name A.2.2.1 excludes listed in %s",
 			       tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (bad_volume_attr) {
+			pr_err("directory test failed: an entry in %s with volume attributes other than 0x%02x",
+			       tp->dir_name, isobusfs_cli_test_volume_attr(priv));
 			ret = -EINVAL;
 			goto close_fail;
 		}

@@ -267,8 +267,8 @@ static const char *isobusfs_srv_next_char(const char *s)
 /*
  * A.2.3.3: '*' stands for 0 or more characters, '?' for one. There are no
  * '[' classes or '\' escapes as in fnmatch(3). The match is case-sensitive,
- * like the lookup of a path in the Linux file system. That B.15 bit 7 does
- * not report this yet is a separate deviation.
+ * like the lookup of a path in the Linux file system and as B.15 bit 7
+ * reports it.
  */
 static bool isobusfs_srv_match(const char *pattern, const char *name)
 {
@@ -461,10 +461,30 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 	return 0;
 }
 
+/*
+ * B.15 bits 7 to 5 of the volume of an absolute path. Bit 7 exists from FS
+ * version 3 on, and the server always reports version 4, as --server-version
+ * is not applied yet. Linux looks up names case-sensitively; the server does
+ * not detect a file system that does not, such as vfat.
+ */
+static uint8_t isobusfs_srv_volume_attributes(struct isobusfs_srv_priv *priv,
+					      const char *abs_path)
+{
+	uint8_t attributes = ISOBUSFS_ATTR_CASE_SENSITIVE |
+			     ISOBUSFS_ATTR_LONG_FILENAME;
+	struct isobusfs_srv_volume *volume;
+
+	volume = isobusfs_srv_find_volume(priv, abs_path, strlen(abs_path));
+	if (volume && !volume->removable)
+		attributes |= ISOBUSFS_ATTR_NOT_REMOVABLE;
+
+	return attributes;
+}
+
 /* B.15 bits of an opened handle that the server sets today */
 static uint8_t isobusfs_srv_handle_attributes(struct isobusfs_srv_handles *hdl)
 {
-	uint8_t attributes = 0;
+	uint8_t attributes = hdl->volume_attributes;
 	struct stat st;
 
 	if (fstat(hdl->fd, &st) == 0 && S_ISDIR(st.st_mode))
@@ -565,8 +585,11 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 
 	if (!error_code) {
 		hdl = isobusfs_srv_get_handle(priv, handle);
-		if (hdl)
+		if (hdl) {
+			hdl->volume_attributes =
+				isobusfs_srv_volume_attributes(priv, abs_path);
 			attributes = isobusfs_srv_handle_attributes(hdl);
+		}
 	}
 
 send_response:
@@ -731,6 +754,7 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 	if (*entry_name_len > ISOBUSFS_MAX_DIR_ENTRY_NAME_LENGTH)
 		return false;
 
+	*attributes |= handle->volume_attributes;
 	if (S_ISDIR(file_stat->st_mode))
 		*attributes |= ISOBUSFS_ATTR_DIRECTORY;
 	if (check_access_with_base(handle->path, entry->d_name, W_OK) != 0)
