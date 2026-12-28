@@ -73,6 +73,8 @@ struct isobusfs_srv_handles {
 	off_t offset;
 	int32_t dir_pos;
 	DIR *dir;
+	/* A.2.3.3 search pattern of a directory handle, or NULL */
+	char *pattern;
 	struct isobusfs_srv_client *clients[ISOBUSFS_SRV_MAX_CLIENTS];
 };
 

@@ -462,7 +462,14 @@ struct isobusfs_cli_test_of_path {
 static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	/* a directory opened as a file */
 	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
-	{ "\\\\vol1\\dir1\\dir2", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	{ "\\\\vol1\\dir1\\dir2\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/* "\\name" opens the volume, the volume list cannot be listed yet */
+	{ "\\\\vol1", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/* a search pattern has no '/' and no control character (A.2.2.1) */
+	{ "\\\\vol1\\dir1\\a/b", ISOBUSFS_FA_OPEN_DIR, false,
+	  ISOBUSFS_ERR_INVALID_SRC_NAME },
+	{ "\\\\vol1\\dir1\\a\x01" "b", ISOBUSFS_FA_OPEN_DIR, false,
+	  ISOBUSFS_ERR_INVALID_SRC_NAME },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
 	/* a single "\" starts at the root of the current volume */
 	{ "\\dir1\\dir2\\file0", 0, true },
@@ -1090,10 +1097,15 @@ test_fail:
 
 struct isobusfs_cli_test_dir_entry {
 	const char *dir_name;
+	/* NULL: the listing must be empty */
 	const char *entry_name;
 	/* attribute bits to compare, and the value they must have */
 	uint8_t attr_mask;
 	uint8_t attr_value;
+	/* number of listed entries, 0 for not checked */
+	uint16_t count;
+	/* keep the handle open until the next row is done */
+	bool keep_open;
 };
 
 /*
@@ -1110,6 +1122,30 @@ static struct isobusfs_cli_test_dir_entry test_dir_entries[] = {
 	{ "\\\\vol1\\dir1\\dir2\\", "with space", ISOBUSFS_ATTR_DIRECTORY, 0 },
 	{ "\\\\vol1\\dir1\\dir2\\", "unicode_名字", ISOBUSFS_ATTR_DIRECTORY,
 	  ISOBUSFS_ATTR_DIRECTORY },
+	/* a name not ending in '\' is a search pattern (A.2.3.3) */
+	{ "\\\\vol1\\dir1\\dir2", "dir2", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY, 1 },
+	/* two patterns on one directory can be open at once */
+	{ "\\\\vol1\\dir1\\dir2\\file?", "file0", ISOBUSFS_ATTR_DIRECTORY, 0, 1,
+	  true },
+	{ "\\\\vol1\\dir1\\dir2\\file*", "file1m", ISOBUSFS_ATTR_DIRECTORY, 0, 3 },
+	{ "\\\\vol1\\dir1\\dir2\\file0*", "file0", ISOBUSFS_ATTR_DIRECTORY, 0, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\*1?", "file1k", ISOBUSFS_ATTR_DIRECTORY, 0, 2 },
+	{ "\\\\vol1\\dir1\\dir2\\unicode_??", "unicode_名字",
+	  ISOBUSFS_ATTR_DIRECTORY, ISOBUSFS_ATTR_DIRECTORY, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\*_??", "unicode_名字",
+	  ISOBUSFS_ATTR_DIRECTORY, ISOBUSFS_ATTR_DIRECTORY, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\file9*", NULL },
+	/* '?' is exactly one character, and the match is case-sensitive */
+	{ "\\\\vol1\\dir1\\dir2\\file0?", NULL },
+	{ "\\\\vol1\\dir1\\dir2\\FILE*", NULL },
+	/* "." and ".." are not patterns, they are part of the path (A.2.3.1) */
+	{ "\\\\vol1\\dir1\\dir2\\dir3\\..", "dir3", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY },
+	{ "\\\\vol1\\dir1\\dir2\\.", "file0", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	/* a pattern in the manufacturer-specific directory */
+	{ "~\\msd*", "msd_dir1", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY, 1 },
 };
 
 /* A.2.2.1: a name has no byte below 0x20, no 0x7F, '\', '*' or '?' */
@@ -1128,6 +1164,8 @@ static bool isobusfs_cli_test_is_bad_name(const char *name)
 size_t current_dir_entry_test;
 /* Count of the last Read File Response on the directory */
 static uint16_t test_rd_count;
+/* handle of a keep_open row */
+static uint8_t test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
 
 /*
  * The Count of a Read File Response on a directory handle is a number of
@@ -1201,7 +1239,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
 		pr_info("Start directory test: %s, entry %s", tp->dir_name,
-			tp->entry_name);
+			tp->entry_name ? tp->entry_name : "(none)");
 		ret = isobusfs_cli_fa_of_req(priv, tp->dir_name,
 					     strlen(tp->dir_name),
 					     ISOBUSFS_FA_OPEN_DIR);
@@ -1223,7 +1261,15 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_OF_DONE:
+		if (priv->handle == test_rd_kept) {
+			pr_err("directory test failed: %s: handle %u is still open",
+			       tp->dir_name, priv->handle);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
 		test_start_time = current_time;
+		priv->error_code = 0;
 		ret = isobusfs_cli_send_and_register_fa_rf_event(priv,
 				priv->handle,
 				ISOBUSFS_MAX_DATA_LENGH / ISOBUSFS_MIN_DIR_ENTRY_SIZE,
@@ -1250,7 +1296,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 				dot_entry = true;
 			if (isobusfs_cli_test_is_bad_name(name))
 				bad_name = true;
-			if (!strcmp(name, tp->entry_name)) {
+			if (tp->entry_name && !strcmp(name, tp->entry_name)) {
 				found = true;
 				found_attr = attributes;
 			}
@@ -1284,19 +1330,39 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 			goto close_fail;
 		}
 
-		if (!found) {
+		if (tp->count && entries != tp->count) {
+			pr_err("directory test failed: %u entries in %s, expected %u",
+			       entries, tp->dir_name, tp->count);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (!tp->entry_name && entries) {
+			pr_err("directory test failed: %u entries in %s, expected none",
+			       entries, tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (tp->entry_name && !found) {
 			pr_err("directory test failed: no entry %s in %s",
 			       tp->entry_name, tp->dir_name);
 			ret = -EINVAL;
 			goto close_fail;
 		}
 
-		if ((found_attr & tp->attr_mask) != tp->attr_value) {
+		if (found && (found_attr & tp->attr_mask) != tp->attr_value) {
 			pr_err("directory test failed: %s in %s: attributes 0x%02x, expected 0x%02x under mask 0x%02x",
 			       tp->entry_name, tp->dir_name, found_attr,
 			       tp->attr_value, tp->attr_mask);
 			ret = -EINVAL;
 			goto close_fail;
+		}
+
+		if (tp->keep_open) {
+			test_rd_kept = priv->handle;
+			priv->state = ISOBUSFS_CLI_STATE_CF_DONE;
+			break;
 		}
 
 		test_start_time = current_time;
@@ -1306,6 +1372,17 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_RF_FAIL:
+		/* an empty listing ends at once */
+		if (!tp->entry_name &&
+		    priv->error_code == ISOBUSFS_ERR_END_OF_FILE) {
+			test_start_time = current_time;
+			ret = isobusfs_cli_fa_cf_req(priv, priv->handle);
+			if (ret)
+				goto test_fail;
+
+			break;
+		}
+
 		pr_err("directory test failed: %s: read failed, error code %d",
 		       tp->dir_name, priv->error_code);
 		ret = -EINVAL;
@@ -1317,6 +1394,18 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		ret = -EINVAL;
 		goto test_fail;
 	case ISOBUSFS_CLI_STATE_CF_DONE:
+		if (!tp->keep_open && test_rd_kept != ISOBUSFS_FILE_HANDLE_ERROR) {
+			uint8_t handle = test_rd_kept;
+
+			test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
+			test_start_time = current_time;
+			ret = isobusfs_cli_fa_cf_req(priv, handle);
+			if (ret)
+				goto test_fail;
+
+			break;
+		}
+
 		current_dir_entry_test++;
 
 		if (current_dir_entry_test >= num_patterns)
@@ -1337,6 +1426,10 @@ close_fail:
 	/* do not leave the directory open on the server */
 	isobusfs_cli_fa_cf_req(priv, priv->handle);
 test_fail:
+	if (test_rd_kept != ISOBUSFS_FILE_HANDLE_ERROR) {
+		isobusfs_cli_fa_cf_req(priv, test_rd_kept);
+		test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
+	}
 	*complete = true;
 	return ret;
 }
@@ -1368,6 +1461,7 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 	current_sf_pattern_test = 0;
 	current_rf_pattern_test = 0;
 	current_dir_entry_test = 0;
+	test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
 	priv->run_selftest = true;
 }
 
