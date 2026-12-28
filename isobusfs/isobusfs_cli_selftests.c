@@ -237,6 +237,11 @@ struct isobusfs_cli_test_dir_path {
 	const char *current_dir;
 	/* error code of a change that fails, not checked if 0 */
 	enum isobusfs_error error_code;
+	/*
+	 * The path syntax does not have this path: the server may refuse
+	 * it, and current_dir is checked only if it does not.
+	 */
+	bool may_fail;
 };
 
 /*
@@ -354,8 +359,22 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	/* Test invalid or ambiguous paths: Expected state: \\vol1\ */
 	{ "\\\\\\\\\\\\\\\\", false }, /* Invalid path, should fail */
 
-	/* Set back to dir1 for other tests: Expected state: \\vol1\dir1\ */
-	{ "\\\\vol1\\dir1", true }, /* Ensure server path is set to \\vol1\dir1\ */
+	/*
+	 * The path syntax has no two backslashes in a row inside a path. A
+	 * server may refuse them; one that accepts them must not keep the
+	 * empty name, also not before "..". No "\" is added at the end, and
+	 * ".." at the root of a volume goes to "\\".
+	 */
+	{ "\\\\vol1\\\\dir1", true, "\\\\vol1\\dir1", .may_fail = true },
+	{ "\\\\vol1\\dir1\\\\..\\dir1", true, "\\\\vol1\\dir1",
+	  .may_fail = true },
+	{ "\\\\vol1\\\\..\\vol1", true, "\\\\vol1", .may_fail = true },
+	{ "\\\\vol1\\dir1\\\\", true, "\\\\vol1\\dir1\\", .may_fail = true },
+	{ "~\\\\msd_dir1", true, "\\\\vol1\\MCMC0000\\msd_dir1",
+	  .may_fail = true },
+
+	/* Set back to dir1 for other tests: Expected state: \\vol1\dir1 */
+	{ "\\\\vol1\\dir1", true }, /* Ensure server path is set to \\vol1\dir1 */
 };
 
 /*
@@ -385,6 +404,12 @@ static const char *isobusfs_cli_test_mfs_path(struct isobusfs_priv *priv,
 }
 
 size_t current_dir_pattern_test;
+
+/*
+ * In this selftest run, the server accepted a may_fail row of test 5 with
+ * an empty name before ".." and dropped the empty name.
+ */
+static bool test_empty_name_dropped;
 
 static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 {
@@ -420,7 +445,7 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 		fail = true;
 		/* fallthrough */
 	case ISOBUSFS_CLI_STATE_CCD_DONE:
-		if (tp->expect_pass && fail) {
+		if (tp->expect_pass && fail && !tp->may_fail) {
 			pr_err("pattern test failed: %s", tp->dir_name);
 			ret = -EINVAL;
 			goto test_fail;
@@ -436,7 +461,7 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 			goto test_fail;
 		}
 
-		if (tp->current_dir) {
+		if (tp->current_dir && !fail) {
 			test_start_time = current_time;
 			ret = isobusfs_cli_get_current_dir_req(priv);
 			if (ret)
@@ -462,6 +487,8 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 			ret = -EINVAL;
 			goto test_fail;
 		}
+		if (tp->may_fail && strstr(tp->dir_name, "\\\\.."))
+			test_empty_name_dropped = true;
 next_pattern:
 		current_dir_pattern_test++;
 
@@ -513,6 +540,14 @@ struct isobusfs_cli_test_of_path {
 	uint8_t error_code;
 	/* the opened handle is a directory, B.15 bit 4 */
 	bool is_dir;
+	/*
+	 * The path syntax does not have this path: the server may refuse
+	 * it, with any error code, unless it accepted one before ".." in
+	 * test 5.
+	 */
+	bool may_fail;
+	/* expect_pass is false: refused with any error code */
+	bool any_error;
 };
 
 static struct isobusfs_cli_test_of_path test_of_patterns[] = {
@@ -529,6 +564,15 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
 	/* a single "\" starts at the root of the current volume */
 	{ "\\dir1\\dir2\\file0", 0, true },
+	/* refused, or opened without the empty name before ".." */
+	{ "\\\\vol1\\\\..\\vol1\\dir1\\dir2\\file0", 0, true,
+	  .may_fail = true },
+	/*
+	 * Must not open dir1 of vol1 through vol2, which lies inside vol1.
+	 * Any error code: a server may refuse the empty name.
+	 */
+	{ "\\\\vol2\\\\..\\dir1\\dir2\\file0", 0, false,
+	  .any_error = true },
 	/* "~" is the manufacturer-specific directory of the client */
 	{ "~\\msd_dir1\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
@@ -544,6 +588,7 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 	size_t num_patterns = ARRAY_SIZE(test_of_patterns);
 	struct isobusfs_cli_test_of_path *tp =
 		&test_of_patterns[current_of_pattern_test];
+	bool may_fail = tp->may_fail && !test_empty_name_dropped;
 	struct timespec current_time;
 	int ret;
 
@@ -568,13 +613,14 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_OF_FAIL:
-		if (tp->expect_pass) {
+		if (tp->expect_pass && !may_fail) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
 			goto test_fail;
 		}
 
-		if (priv->error_code != tp->error_code) {
+		if (!may_fail && !tp->any_error &&
+		    priv->error_code != tp->error_code) {
 			pr_err("pattern test failed: %s: error code %d, expected %d",
 			       tp->path_name, priv->error_code, tp->error_code);
 			ret = -EINVAL;
@@ -1997,6 +2043,7 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 	current_vs_pattern_test = 0;
 	current_dir_pattern_test = 0;
 	current_of_pattern_test = 0;
+	test_empty_name_dropped = false;
 	test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
 	current_sf_pattern_test = 0;
 	current_rf_pattern_test = 0;

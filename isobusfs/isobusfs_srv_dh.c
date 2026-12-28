@@ -542,6 +542,17 @@ static int isobusfs_handle_relative_path(const char *rel_path,
 	if (*abs_path_pos >= abs_path_size - 1)
 		return -ENOMEM;
 
+	/*
+	 * Drop an empty segment: two backslashes in a row inside the path.
+	 * The path syntax has none, and the dot handling also skips repeated
+	 * backslashes. Kept, a ".." behind it would be a step for Linux only,
+	 * and "\\vol1\\..\x" would leave the volume.
+	 */
+	if (rel_path[*rel_path_pos] == '\\') {
+		*rel_path_pos += 1;
+		return 0;
+	}
+
 	/* Check for '.' or '..' followed by a backslash or at the end of the
 	 * string
 	 */
