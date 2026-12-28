@@ -87,6 +87,7 @@ static int isobusfs_srv_rx_fs(struct isobusfs_srv_priv *priv,
 	}
 
 	msg->sock = client->sock;
+	client->name = msg->peername.can_addr.j1939.name;
 
 	switch (cg) {
 	case ISOBUSFS_CG_CONNECTION_MANAGMENT:
@@ -471,14 +472,6 @@ free_volume_info:
 	return ret;
 }
 
-static void isobusfs_srv_generate_mfs_dir_name(struct isobusfs_srv_priv *priv)
-{
-	uint16_t manufacturer_code = (priv->local_name >> 21) & 0x07FF;
-
-	snprintf(&priv->mfs_dir[0], sizeof(priv->mfs_dir), "MCMC%04u",
-		 manufacturer_code);
-}
-
 static void isobusfs_srv_print_help(void)
 {
 
@@ -719,13 +712,8 @@ static int isobusfs_srv_parse_args(struct isobusfs_srv_priv *priv, int argc,
 		}
 	}
 
-	if (!local_name_set)
-		pr_warn("local name is not set. Won't be able to generate proper manufacturer-specific directory name. Falling mack to MCMC0000");
-	isobusfs_srv_generate_mfs_dir_name(priv);
-
 	pr_debug("Server configuration:");
 	pr_debug("  local NAME: 0x%" SCNx64, priv->local_name);
-	pr_debug("  manufacturer-specific directory: %s", priv->mfs_dir);
 	pr_debug("Configured volumes:");
 	for (i = 0; i < priv->volume_count; i++) {
 		pr_debug("  %s: %s", priv->volumes[i].name,

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.0-only
 # SPDX-FileCopyrightText: 2023 Oleksij Rempel <linux@rempel-privat.de>
 
+# Usage: isobusfs_create_test_dirs.sh [manufacturer code, default 0]
+#
 # Builds the volumes for the selftest of isobusfs-cli in the current
 # directory, which should be empty:
 #
@@ -12,11 +14,19 @@
 # With two volumes, the server needs the default volume -d. Write the two
 # volume paths without a trailing "/", or the server sees two different
 # paths and selftest 10 cannot catch a shared handle.
+#
+# A client without a NAME has manufacturer code 0. To check that "~"
+# follows the NAME of the client, build the volume with code 1234 and run
+# the client with a NAME of that code:
+#
+#   isobusfs_create_test_dirs.sh 1234
+#   j1939acd -r 0x90 0xa0a082019a400002 vcan0 &
+#   isobusfs-cli -i vcan0 -n 0xa0a082019a400002 -r 80
 
 mkdir -p dir1/dir2/dir3/dir4
 mkdir -p dir1/dir2/dir3/dir5
-# Without -n the server uses MCMC0000 as the manufacturer directory.
-mkdir -p MCMC0000/msd_dir1/msd_dir2/~/~tilde_dir
+# the manufacturer-specific directory of the client, the target of "~"
+mkdir -p "$(printf 'MCMC%04u' "$((10#${1:-0}))")"/msd_dir1/msd_dir2/~/~tilde_dir
 mkdir -p dir1/~/~
 # A plain directory "~" in the root, addressed by "\~\".
 mkdir '~'

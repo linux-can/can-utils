@@ -565,7 +565,7 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 		isobusfs_srv_set_default_current_dir(priv, client);
 
 	/* Normalize provided string and convert it to absolute ISOBUS FS path */
-	ret = isobusfs_convert_relative_to_absolute(priv, client->current_dir,
+	ret = isobusfs_convert_relative_to_absolute(priv, client,
 						    name, dir_len,
 						    abs_path, abs_path_len);
 	if (ret < 0) {

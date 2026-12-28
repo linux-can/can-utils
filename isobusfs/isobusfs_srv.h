@@ -52,6 +52,8 @@ struct isobusfs_srv_client {
 	int sock;
 	struct timespec last_received;
 	uint8_t addr;
+	/* NAME that claimed addr, 0 if unknown */
+	uint64_t name;
 	uint8_t tan;
 	uint8_t version;
 	char current_dir[ISOBUSFS_SRV_MAX_PATH_LEN];
@@ -115,8 +117,6 @@ struct isobusfs_srv_priv {
 	int volume_count;
 	int removable_volumes_count;
 	const char *default_volume;
-	/* manufacturer-specific directory */
-	char mfs_dir[9];
 	uint64_t local_name;
 
 	struct isobusfs_srv_handles handles[ISOBUSFS_SRV_MAX_OPENED_HANDLES];
@@ -156,7 +156,7 @@ int isobusfs_path_to_linux_path(struct isobusfs_srv_priv *priv,
 int isobusfs_check_current_dir_access(struct isobusfs_srv_priv *priv,
 				      const char *path, size_t path_size);
 int isobusfs_convert_relative_to_absolute(struct isobusfs_srv_priv *priv,
-					  const char *current_dir,
+					  const struct isobusfs_srv_client *client,
 					  const char *rel_path,
 					  size_t rel_path_size, char *abs_path,
 					  size_t abs_path_size);

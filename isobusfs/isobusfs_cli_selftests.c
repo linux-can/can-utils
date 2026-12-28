@@ -239,6 +239,12 @@ struct isobusfs_cli_test_dir_path {
 	enum isobusfs_error error_code;
 };
 
+/*
+ * MCMC0000 in a current_dir below is the manufacturer-specific directory of
+ * the client, see isobusfs_cli_test_mfs_path(). Only a client whose NAME
+ * has a code other than 0 tells it from a server that ignores the NAME and
+ * uses code 0, see isobusfs_create_test_dirs.sh.
+ */
 static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	/* expected result \\vol1\dir1\ */
 	{ "\\\\vol1\\dir1", true },
@@ -352,6 +358,32 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "\\\\vol1\\dir1", true }, /* Ensure server path is set to \\vol1\dir1\ */
 };
 
+/*
+ * @path with its "MCMC0000" replaced by the manufacturer-specific directory
+ * of the client: "MCMC" and the manufacturer code from its NAME (5.5), 0 for
+ * a client without a NAME. The code is byte 4 of the NAME and the top
+ * 3 bits of byte 3 (ISO 11783-5), taken here without the server's code so
+ * that the test checks it.
+ */
+static const char *isobusfs_cli_test_mfs_path(struct isobusfs_priv *priv,
+					      const char *path)
+{
+	static char mfs_path[ISOBUSFS_MAX_PATH_NAME_LENGTH];
+	uint64_t name = priv->sockname.can_addr.j1939.name;
+	uint8_t byte3 = name >> 16, byte4 = name >> 24;
+	const char *mcmc = strstr(path, "MCMC0000");
+
+	if (!mcmc)
+		return path;
+
+	snprintf(mfs_path, sizeof(mfs_path), "%.*sMCMC%04u%s",
+		 (int)(mcmc - path), path,
+		 (unsigned int)((byte4 << 3) | (byte3 >> 5)),
+		 mcmc + strlen("MCMC0000"));
+
+	return mfs_path;
+}
+
 size_t current_dir_pattern_test;
 
 static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
@@ -360,6 +392,7 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 	struct isobusfs_cli_test_dir_path *tp =
 		&test_dir_patterns[current_dir_pattern_test];
 	struct timespec current_time;
+	const char *expected;
 	bool fail = false;
 	int ret;
 
@@ -367,6 +400,9 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 
 	switch (priv->state) {
 	case ISOBUSFS_CLI_STATE_SELFTEST:
+		if (!current_dir_pattern_test &&
+		    !priv->sockname.can_addr.j1939.name)
+			pr_warn("client without a NAME: test 5 cannot tell \"~\" from a server that ignores the NAME");
 		test_start_time = current_time;
 		pr_info("Start pattern test: %s", tp->dir_name);
 		ret = isobusfs_cli_ccd_req(priv, tp->dir_name,
@@ -419,10 +455,10 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 		ret = -EINVAL;
 		goto test_fail;
 	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE:
-		if (strcmp(priv->current_dir, tp->current_dir)) {
+		expected = isobusfs_cli_test_mfs_path(priv, tp->current_dir);
+		if (strcmp(priv->current_dir, expected)) {
 			pr_err("current directory after %s: %s, expected %s",
-			       tp->dir_name, priv->current_dir,
-			       tp->current_dir);
+			       tp->dir_name, priv->current_dir, expected);
 			ret = -EINVAL;
 			goto test_fail;
 		}
@@ -493,6 +529,8 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
 	/* a single "\" starts at the root of the current volume */
 	{ "\\dir1\\dir2\\file0", 0, true },
+	/* "~" is the manufacturer-specific directory of the client */
+	{ "~\\msd_dir1\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
 	  ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 };
