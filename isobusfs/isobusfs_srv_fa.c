@@ -13,8 +13,13 @@
 #include "isobusfs_srv.h"
 #include "isobusfs_cmn_fa.h"
 
+/*
+ * A file that is open through two volumes that share a directory has a
+ * handle for each volume, so that each handle keeps its own volume.
+ */
 static struct isobusfs_srv_handles *
-isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path)
+isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path,
+			  const struct isobusfs_srv_volume *volume)
 {
 	unsigned int i;
 
@@ -22,7 +27,8 @@ isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path)
 		if (priv->handles[i].path == NULL)
 			continue;
 
-		if (!strcmp(priv->handles[i].path, path))
+		if (!strcmp(priv->handles[i].path, path) &&
+		    priv->handles[i].volume == volume)
 			return &priv->handles[i];
 	}
 
@@ -77,14 +83,14 @@ static int isobusfs_srv_add_client_to_file(struct isobusfs_srv_handles *file,
 	return -ENOENT;
 }
 
+/* @file is the handle to reuse, or NULL for a new one */
 static int isobusfs_srv_request_file(struct isobusfs_srv_priv *priv,
 				     struct isobusfs_srv_client *client,
+				     struct isobusfs_srv_handles *file,
 				     const char *path, int fd, DIR *dir)
 {
-	struct isobusfs_srv_handles *file;
 	int handle, ret;
 
-	file = isobusfs_srv_walk_handles(priv, path);
 	if (!file) {
 		handle = isobusfs_srv_add_file(priv, path, fd, dir);
 		if (handle < 0)
@@ -370,6 +376,7 @@ static int isobusfs_srv_fa_open_directory(struct isobusfs_srv_priv *priv,
 static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 				     struct isobusfs_srv_client *client,
 				     const char *path, size_t path_len,
+				     const struct isobusfs_srv_volume *volume,
 				     uint8_t flags, uint8_t *handle)
 {
 	char linux_path[ISOBUSFS_SRV_MAX_PATH_LEN];
@@ -408,7 +415,7 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 		open_flags |= O_APPEND;
 
 	/* Check if the file is already opened */
-	hdl = isobusfs_srv_walk_handles(priv, linux_path);
+	hdl = isobusfs_srv_walk_handles(priv, linux_path, volume);
 	if (hdl) {
 		pr_warn("Handle: %s is already opened by client: %x\n",
 			linux_path, client->addr);
@@ -449,8 +456,8 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 	/* Request the file, which also handles refcount and client list 
 	 * updates
 	 */
-	file_index = isobusfs_srv_request_file(priv, client, linux_path, fd,
-					       NULL);
+	file_index = isobusfs_srv_request_file(priv, client, hdl, linux_path,
+					       fd, NULL);
 	if (file_index < 0) {
 		close(fd);
 		return file_index;
@@ -462,19 +469,17 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 }
 
 /*
- * B.15 bits 7 to 5 of the volume of an absolute path. Bit 7 exists from FS
+ * B.15 bits 7 to 5 of @volume, which may be NULL. Bit 7 exists from FS
  * version 3 on, and the server always reports version 4, as --server-version
  * is not applied yet. Linux looks up names case-sensitively; the server does
  * not detect a file system that does not, such as vfat.
  */
-static uint8_t isobusfs_srv_volume_attributes(struct isobusfs_srv_priv *priv,
-					      const char *abs_path)
+static uint8_t
+isobusfs_srv_volume_attributes(const struct isobusfs_srv_volume *volume)
 {
 	uint8_t attributes = ISOBUSFS_ATTR_CASE_SENSITIVE |
 			     ISOBUSFS_ATTR_LONG_FILENAME;
-	struct isobusfs_srv_volume *volume;
 
-	volume = isobusfs_srv_find_volume(priv, abs_path, strlen(abs_path));
 	if (volume && !volume->removable)
 		attributes |= ISOBUSFS_ATTR_NOT_REMOVABLE;
 
@@ -503,6 +508,7 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	uint16_t name_len = le16toh(req->name_len);
 	struct isobusfs_srv_client *client;
 	struct isobusfs_fa_openf_res res;
+	struct isobusfs_srv_volume *volume;
 	struct isobusfs_srv_handles *hdl;
 	const char *name = (char *)req->name;
 	uint16_t dir_len = name_len;
@@ -571,6 +577,8 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	pr_debug("< rx: Open File Request. from client 0x%2x: %.*s. Current directory: %s",
 		 client->addr, name_len, req->name, client->current_dir);
 
+	volume = isobusfs_srv_find_volume(priv, abs_path, strlen(abs_path));
+
 	if (access_type == ISOBUSFS_FA_OPEN_DIR) {
 		error_code = isobusfs_srv_fa_open_directory(priv, client, abs_path,
 							    abs_path_len, pattern,
@@ -579,15 +587,16 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 			free(pattern);
 	} else {
 		error_code = isobusfs_srv_fa_open_file(priv, client, abs_path,
-						       abs_path_len, req->flags,
-						       &handle);
+						       abs_path_len, volume,
+						       req->flags, &handle);
 	}
 
 	if (!error_code) {
 		hdl = isobusfs_srv_get_handle(priv, handle);
 		if (hdl) {
+			hdl->volume = volume;
 			hdl->volume_attributes =
-				isobusfs_srv_volume_attributes(priv, abs_path);
+				isobusfs_srv_volume_attributes(hdl->volume);
 			attributes = isobusfs_srv_handle_attributes(hdl);
 		}
 	}

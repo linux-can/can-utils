@@ -75,6 +75,8 @@ struct isobusfs_srv_handles {
 	DIR *dir;
 	/* A.2.3.3 search pattern of a directory handle, or NULL */
 	char *pattern;
+	/* volume the handle was opened through */
+	struct isobusfs_srv_volume *volume;
 	/* B.15 bits 7 to 5, which describe the volume of the handle */
 	uint8_t volume_attributes;
 	struct isobusfs_srv_client *clients[ISOBUSFS_SRV_MAX_CLIENTS];
