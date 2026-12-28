@@ -112,15 +112,15 @@ int isobusfs_cli_send_and_register_fa_sf_event(struct isobusfs_priv *priv,
 	return isobusfs_cli_register_event(priv, &event);
 }
 
-int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
-			   uint16_t count)
+static int isobusfs_cli_fa_rf_send(struct isobusfs_priv *priv, uint8_t handle,
+				   uint16_t count, uint8_t tan)
 {
 	struct isobusfs_fa_readf_req req;
 	int ret;
 
 	req.fs_function = isobusfs_cg_function_to_buf(ISOBUSFS_CG_FILE_ACCESS,
 						      ISOBUSFS_FA_F_READ_FILE_REQ);
-	req.tan = isobusfs_cli_get_next_tan(priv);
+	req.tan = tan;
 	req.handle = handle;
 	req.count = htole16(count);
 	memset(req.reserved, 0xff, sizeof(req.reserved));
@@ -138,6 +138,21 @@ int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
 	pr_debug("> tx: Read File Request for handle: %x, size: %d", req.handle, count);
 
 	return ret;
+}
+
+int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
+			   uint16_t count)
+{
+	return isobusfs_cli_fa_rf_send(priv, handle, count,
+				       isobusfs_cli_get_next_tan(priv));
+}
+
+/* 5.3.3: repeat a Read File Request with the TAN of the last request */
+int isobusfs_cli_fa_rf_req_repeat(struct isobusfs_priv *priv, uint8_t handle,
+				  uint16_t count)
+{
+	return isobusfs_cli_fa_rf_send(priv, handle, count,
+				       (uint8_t)(priv->next_tan - 1));
 }
 
 /**

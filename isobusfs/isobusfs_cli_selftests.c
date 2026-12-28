@@ -1233,6 +1233,9 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 	size_t num_patterns = ARRAY_SIZE(test_rf_patterns);
 	struct isobusfs_cli_test_rf_path *tp =
 		&test_rf_patterns[current_rf_pattern_test];
+	/* the last Read File Request, repeated once after a timeout */
+	static uint16_t rf_count;
+	static bool rf_repeated;
 	uint32_t actual_sum, expected_sum;
 	struct timespec current_time;
 	int64_t remaining_size;
@@ -1311,14 +1314,28 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 		if (ret)
 			goto close_fail;
 		test_start_time = current_time;
+		rf_count = read_size;
+		rf_repeated = false;
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
 	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
-		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
-			ret = -ETIMEDOUT;
-			goto close_fail;
+		if (current_time.tv_sec - test_start_time.tv_sec < 5)
+			break;
+
+		if (priv->state == ISOBUSFS_CLI_STATE_WAIT_RF_RESP &&
+		    !rf_repeated) {
+			pr_warn("no Read File Response, repeating the request");
+			ret = isobusfs_cli_fa_rf_req_repeat(priv, priv->handle,
+							    rf_count);
+			if (ret)
+				goto close_fail;
+			test_start_time = current_time;
+			rf_repeated = true;
+			break;
 		}
-		break;
+
+		ret = -ETIMEDOUT;
+		goto close_fail;
 	case ISOBUSFS_CLI_STATE_RF_FAIL:
 		if (tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
@@ -1390,6 +1407,8 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 			if (ret)
 				goto close_fail;
 			test_start_time = current_time;
+			rf_count = read_size;
+			rf_repeated = false;
 			break;
 		} else if (remaining_size > 0 && priv->read_data_len == 0) {
 			if (tp->read_size > tp->expected_size &&
@@ -1806,6 +1825,152 @@ test_fail:
 	return ret;
 }
 
+/*
+ * ISO/DIS 11783-13:2021 5.3.2: the server answers a request with the TAN of
+ * the previous one with the previous response, without executing it again.
+ * Read 16 bytes, read again with the same TAN, which must give the same bytes,
+ * read with a new TAN, which must give the next 16 bytes, then send another
+ * Read File Request with that TAN, which must get error 46 (B.9). Repeat the
+ * read with the new TAN once more: it must still give the next 16 bytes, as
+ * the server keeps the request and its response across error 46, so that a
+ * repeat after a timeout (5.3.3) still works.
+ */
+enum isobusfs_cli_test_tan_step {
+	TEST_TAN_READ,
+	TEST_TAN_REPEAT,
+	TEST_TAN_NEXT,
+	TEST_TAN_CHANGED,
+	TEST_TAN_AGAIN,
+};
+
+#define TEST_TAN_PATH	"\\\\vol1\\dir1\\dir2\\file1m"
+#define TEST_TAN_COUNT	16
+
+static int isobusfs_cli_test_tan(struct isobusfs_priv *priv, bool *complete)
+{
+	static enum isobusfs_cli_test_tan_step step;
+	struct timespec current_time;
+	uint32_t offset;
+	int ret;
+
+	clock_gettime(CLOCK_MONOTONIC, &current_time);
+
+	switch (priv->state) {
+	case ISOBUSFS_CLI_STATE_SELFTEST:
+		test_start_time = current_time;
+		step = TEST_TAN_READ;
+		ret = isobusfs_cli_fa_of_req(priv, TEST_TAN_PATH,
+					     strlen(TEST_TAN_PATH), 0);
+		if (ret)
+			goto test_fail;
+		break;
+	case ISOBUSFS_CLI_STATE_OF_DONE:
+		ret = isobusfs_cli_fa_rf_req(priv, priv->handle, TEST_TAN_COUNT);
+		if (ret)
+			goto close_fail;
+		test_start_time = current_time;
+		break;
+	case ISOBUSFS_CLI_STATE_RF_DONE:
+		if (step == TEST_TAN_CHANGED) {
+			pr_err("another request with the same TAN was executed");
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		/* only the request with a new TAN moves the file pointer */
+		offset = step == TEST_TAN_READ || step == TEST_TAN_REPEAT ?
+			 0 : TEST_TAN_COUNT;
+		if (priv->read_data_len != TEST_TAN_COUNT ||
+		    isobusfs_cli_calculate_sum(priv->read_data,
+					       priv->read_data_len, offset) !=
+		    isobusfs_cli_calculate_sum(NULL, TEST_TAN_COUNT, offset)) {
+			pr_err("wrong data in step %d of the repeated TAN test",
+			       step);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		free(priv->read_data);
+		priv->read_data = NULL;
+
+		if (step == TEST_TAN_AGAIN) {
+			ret = isobusfs_cli_fa_cf_req(priv, priv->handle);
+			if (ret)
+				goto test_fail;
+			test_start_time = current_time;
+			break;
+		}
+
+		/* step now names the request sent next */
+		step++;
+		if (step == TEST_TAN_REPEAT)
+			ret = isobusfs_cli_fa_rf_req_repeat(priv, priv->handle,
+							    TEST_TAN_COUNT);
+		else if (step == TEST_TAN_NEXT)
+			ret = isobusfs_cli_fa_rf_req(priv, priv->handle,
+						     TEST_TAN_COUNT);
+		else
+			/* the same TAN with another count */
+			ret = isobusfs_cli_fa_rf_req_repeat(priv, priv->handle,
+							    TEST_TAN_COUNT / 2);
+		if (ret)
+			goto close_fail;
+		test_start_time = current_time;
+		break;
+	case ISOBUSFS_CLI_STATE_RF_FAIL:
+		if (step != TEST_TAN_CHANGED ||
+		    priv->error_code != ISOBUSFS_ERR_TAN_ERR) {
+			pr_err("step %d of the repeated TAN test failed, error code %d",
+			       step, priv->error_code);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		step = TEST_TAN_AGAIN;
+		ret = isobusfs_cli_fa_rf_req_repeat(priv, priv->handle,
+						    TEST_TAN_COUNT);
+		if (ret)
+			goto close_fail;
+		test_start_time = current_time;
+		break;
+	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto test_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto close_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_OF_FAIL:
+	case ISOBUSFS_CLI_STATE_CF_FAIL:
+		pr_err("failed to open or close %s", TEST_TAN_PATH);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_CF_DONE:
+		*complete = true;
+		break;
+	default:
+		pr_err("%s:%i: unknown state: %d", __func__, __LINE__,
+		       priv->state);
+		ret = -EINVAL;
+		goto test_fail;
+	}
+
+	return 0;
+
+close_fail:
+	/* do not leave the file open on the server */
+	isobusfs_cli_fa_cf_req(priv, priv->handle);
+test_fail:
+	*complete = true;
+	return ret;
+}
+
 struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_connect, "Server connection" },
 	{ isobusfs_cli_test_property_req, "Server property request" },
@@ -1817,6 +1982,7 @@ struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_rf_req, "Read File request" },
 	{ isobusfs_cli_test_rd_req, "Read directory request" },
 	{ isobusfs_cli_test_two_vol, "One file through two volumes" },
+	{ isobusfs_cli_test_tan, "Repeated TAN" },
 };
 
 void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)

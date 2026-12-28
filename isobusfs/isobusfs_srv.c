@@ -22,7 +22,26 @@ int isobusfs_srv_sendto(struct isobusfs_srv_priv *priv,
 			struct isobusfs_msg *msg, const void *buf,
 			size_t buf_size)
 {
+	struct isobusfs_srv_client *client = priv->tx_client;
 	struct sockaddr_can addr = msg->peername;
+	socklen_t err_len = sizeof(int);
+	int err = 0;
+
+	/*
+	 * An abort of an earlier transfer on this socket fails the next send.
+	 * Reading SO_ERROR clears it, so that it does not fail this one. The
+	 * client sockets have no error queue: the server does not act on a
+	 * failed transfer, the client repeats its request.
+	 */
+	if (!getsockopt(msg->sock, SOL_SOCKET, SO_ERROR, &err, &err_len) && err)
+		pr_warn("earlier transfer to 0x%02x failed: %i (%s)",
+			addr.can_addr.j1939.addr, -err, strerror(err));
+
+	/* keep the response for a repeated TAN; a larger one is not kept */
+	if (client && buf_size <= sizeof(client->last->res)) {
+		memcpy(client->last->res, buf, buf_size);
+		client->last->res_len = buf_size;
+	}
 
 	addr.can_addr.j1939.pgn = ISOBUSFS_PGN_FS_TO_CL;
 	return isobusfs_sendto(msg->sock, buf, buf_size, &addr,
@@ -47,6 +66,61 @@ int isobusfs_srv_send_error(struct isobusfs_srv_priv *priv,
 	pr_debug("> tx error: 0x%02x (%s)", err, isobusfs_error_to_str(err));
 
 	return isobusfs_srv_sendto(priv, msg, &buf[0], ARRAY_SIZE(buf));
+}
+
+/**
+ * isobusfs_srv_rx_tan - Answer a repeated request with the previous response
+ * @priv: server private data
+ * @client: client that sent the request
+ * @msg: request with a TAN in its second byte
+ *
+ * ISO/DIS 11783-13:2021 5.3.2: a request with the same TAN as the previous
+ * request of the client is not executed again, the previous response is
+ * sent again. A different request with the same TAN gets error 46 (B.9);
+ * the previous request then stays the one compared. A client that restarts
+ * within 6 s (5.10) starts again at TAN 0 and is compared with its old last
+ * request.
+ *
+ * Return: 1 if the request is to be executed, otherwise the result of
+ * sending the answer.
+ */
+static int isobusfs_srv_rx_tan(struct isobusfs_srv_priv *priv,
+			       struct isobusfs_srv_client *client,
+			       struct isobusfs_msg *msg)
+{
+	struct isobusfs_srv_last_req *last = client->last;
+	size_t len = msg->len;
+
+	if (!last) {
+		last = calloc(1, sizeof(*last));
+		if (!last)
+			return isobusfs_srv_send_error(priv, msg,
+						       ISOBUSFS_ERR_OUT_OF_MEM);
+		client->last = last;
+	}
+
+	if (last->req_len && last->req[1] == msg->buf[1]) {
+		if (last->req_len != len || memcmp(last->req, msg->buf, len))
+			return isobusfs_srv_send_error(priv, msg,
+						       ISOBUSFS_ERR_TAN_ERR);
+
+		/* no response kept (the handler sent nothing): execute again */
+		if (last->res_len) {
+			pr_debug("repeated TAN %u: sending the previous response",
+				 msg->buf[1]);
+			return isobusfs_srv_sendto(priv, msg, last->res,
+						   last->res_len);
+		}
+	}
+
+	/* msg->buf is not larger, only a defence */
+	if (len > sizeof(last->req))
+		len = sizeof(last->req);
+	memcpy(last->req, msg->buf, len);
+	last->req_len = len;
+	last->res_len = 0;
+
+	return 1;
 }
 
 /* server side rx */
@@ -89,6 +163,15 @@ static int isobusfs_srv_rx_fs(struct isobusfs_srv_priv *priv,
 	msg->sock = client->sock;
 	client->name = msg->peername.can_addr.j1939.name;
 
+	/* all requests but those of connection management carry a TAN */
+	if (cg != ISOBUSFS_CG_CONNECTION_MANAGMENT && msg->len >= 2) {
+		ret = isobusfs_srv_rx_tan(priv, client, msg);
+		if (ret <= 0)
+			return ret;
+
+		priv->tx_client = client;
+	}
+
 	switch (cg) {
 	case ISOBUSFS_CG_CONNECTION_MANAGMENT:
 		ret = isobusfs_srv_rx_cg_cm(priv, msg);
@@ -106,6 +189,8 @@ static int isobusfs_srv_rx_fs(struct isobusfs_srv_priv *priv,
 		ret = isobusfs_srv_rx_cg_vh(priv, msg);
 		break;
 	}
+
+	priv->tx_client = NULL;
 
 	return ret;
 }

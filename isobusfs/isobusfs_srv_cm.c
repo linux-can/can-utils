@@ -176,6 +176,9 @@ static void isobusfs_srv_remove_client(struct isobusfs_srv_priv *priv,
 	isobusfs_srv_remove_client_from_handles(priv, client);
 	isobusfs_srv_remove_client_from_volumes(priv, client);
 
+	free(client->last);
+	client->last = NULL;
+
 	/* Shift all elements after the removed client to the left by one
 	 * position
 	 */
@@ -288,6 +291,8 @@ static struct isobusfs_srv_client *isobusfs_srv_add_client(
 
 	client = &priv->clients[priv->clients_count];
 	client->addr = addr;
+	/* a removed client may have left its pointer in this slot */
+	client->last = NULL;
 
 	ret = isobusfs_srv_init_client(priv, client);
 	if (ret < 0)

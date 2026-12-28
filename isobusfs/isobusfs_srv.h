@@ -48,13 +48,26 @@ enum isobusfs_srv_fss_state {
 	ISOBUSFS_SRV_STATE_BUSY, /* send status with 200ms interval */
 };
 
+/*
+ * ISO/DIS 11783-13:2021 5.3.2: the last request with a TAN and its response.
+ * About 128 KiB, allocated with the first request with a TAN of a client.
+ * The whole request is kept, as error 46 (B.9) compares content and size.
+ */
+struct isobusfs_srv_last_req {
+	uint8_t req[ISOBUSFS_MAX_TRANSFER_LENGH];
+	size_t req_len;
+	uint8_t res[ISOBUSFS_MAX_TRANSFER_LENGH];
+	size_t res_len;
+};
+
 struct isobusfs_srv_client {
 	int sock;
 	struct timespec last_received;
 	uint8_t addr;
 	/* NAME that claimed addr, 0 if unknown */
 	uint64_t name;
-	uint8_t tan;
+	/* NULL until the first request with a TAN */
+	struct isobusfs_srv_last_req *last;
 	uint8_t version;
 	char current_dir[ISOBUSFS_SRV_MAX_PATH_LEN];
 };
@@ -109,6 +122,11 @@ struct isobusfs_srv_priv {
 	/* client related variables */
 	struct isobusfs_srv_client clients[ISOBUSFS_SRV_MAX_CLIENTS];
 	int clients_count;
+	/*
+	 * client whose request with a TAN is being executed, NULL otherwise;
+	 * isobusfs_srv_sendto() keeps what it sends for this client
+	 */
+	struct isobusfs_srv_client *tx_client;
 	struct isobusfs_buf_log tx_buf_log;
 
 	struct libj1939_cmn cmn;

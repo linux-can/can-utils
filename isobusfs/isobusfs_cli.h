@@ -167,6 +167,8 @@ int isobusfs_cli_fa_of_req(struct isobusfs_priv *priv, const char *name,
 int isobusfs_cli_fa_cf_req(struct isobusfs_priv *priv, uint8_t handle);
 int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
 			   uint16_t count);
+int isobusfs_cli_fa_rf_req_repeat(struct isobusfs_priv *priv, uint8_t handle,
+				  uint16_t count);
 int isobusfs_cli_fa_sf_req(struct isobusfs_priv *priv, uint8_t handle,
 			   uint8_t position_mode, int32_t offset);
 ssize_t isobusfs_cli_fa_rf_res_data_len(const struct isobusfs_msg *msg);
