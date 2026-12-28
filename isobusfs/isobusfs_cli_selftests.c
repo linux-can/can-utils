@@ -1253,7 +1253,6 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
-	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
 			goto test_fail;
@@ -1272,19 +1271,19 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		ret = isobusfs_cli_fa_sf_req(priv, priv->handle,
 					     ISOBUSFS_FA_SEEK_SET, tp->offset);
 		if (ret)
-			goto test_fail;
+			goto close_fail;
 		break;
 	case ISOBUSFS_CLI_STATE_SF_FAIL:
 		if (tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
@@ -1293,13 +1292,13 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		if (priv->read_offset != tp->offset) {
 			pr_err("Not expected read offset: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		if (tp->read_size > 0xffff)
@@ -1310,20 +1309,21 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 		ret = isobusfs_cli_fa_rf_req(priv, priv->handle,
 			   read_size);
 		if (ret)
-			goto test_fail;
+			goto close_fail;
 		test_start_time = current_time;
 		break;
+	case ISOBUSFS_CLI_STATE_WAIT_SF_RESP:
 	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
-			goto test_fail;
+			goto close_fail;
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_RF_FAIL:
 		if (tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		priv->state = ISOBUSFS_CLI_STATE_TEST_CLEANUP;
@@ -1332,7 +1332,7 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		}
 
 		pr_info("read file size: %zu", priv->read_data_len);
@@ -1349,7 +1349,7 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 						       priv->read_data_len, 16);
 
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		} else {
 			pr_info("pattern test passed: %s. Sum got: %d, expected: %d",
 				tp->path_name, actual_sum, expected_sum);
@@ -1369,13 +1369,13 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 			pr_err("pattern test failed: %s. Read size is too big",
 			       tp->path_name);
 			ret = -EINVAL;
-			goto test_fail;
+			goto close_fail;
 		} else if (remaining_size == 0) {
 			if (tp->read_size > tp->expected_size) {
 				pr_err("read test failed: %s. Server returned more data than expected file size (%u > %u)",
 				       tp->path_name, tp->read_size, tp->expected_size);
 				ret = -EINVAL;
-				goto test_fail;
+				goto close_fail;
 			}
 		} else if (remaining_size > 0 && priv->read_data_len != 0) {
 			priv->read_offset += priv->read_data_len;
@@ -1388,7 +1388,7 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 			ret = isobusfs_cli_fa_rf_req(priv, priv->handle,
 						     read_size);
 			if (ret)
-				goto test_fail;
+				goto close_fail;
 			test_start_time = current_time;
 			break;
 		} else if (remaining_size > 0 && priv->read_data_len == 0) {
@@ -1405,7 +1405,7 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 				       tp->path_name, priv->error_code,
 				       (long long)remaining_size);
 				ret = -EINVAL;
-				goto test_fail;
+				goto close_fail;
 			}
 		}
 
@@ -1448,6 +1448,9 @@ static int isobusfs_cli_test_rf_req(struct isobusfs_priv *priv, bool *complete)
 
 	return 0;
 
+close_fail:
+	/* do not leave the file open on the server */
+	isobusfs_cli_fa_cf_req(priv, priv->handle);
 test_fail:
 	*complete = true;
 	return ret;
