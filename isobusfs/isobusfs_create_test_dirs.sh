@@ -13,7 +13,9 @@
 #
 # With two volumes, the server needs the default volume -d. Write the two
 # volume paths without a trailing "/", or the server sees two different
-# paths and selftest 10 cannot catch a shared handle.
+# paths and selftest 10 cannot catch a shared handle. A second run with
+# both paths ending in "/" checks that a trailing "/" does not open the
+# manufacturer-specific directories of selftest 6.
 #
 # A client without a NAME has manufacturer code 0. To check that "~"
 # follows the NAME of the client, build the volume with code 1234 and run
@@ -28,6 +30,16 @@ mkdir -p dir1/dir2/dir3/dir5
 # the manufacturer-specific directory of the client, the target of "~"
 mkdir -p "$(printf 'MCMC%04u' "$((10#${1:-0}))")"/msd_dir1/msd_dir2/~/~tilde_dir
 mkdir -p dir1/~/~
+# the manufacturer-specific directories of other manufacturers, 9999 and
+# 0 (1 for code 0), and plain directories: five or three digits, not
+# digits, text after the dot, MCMD, one in dir1 and one named vol2MCMC9999
+code=$((10#${1:-0}))
+other=$(printf 'MCMC%04u' "$((code ? 0 : 1))")
+for d in MCMC9999 mcmc9999 "$other" MCMC99999 MCMC999 MCMCabcd MCMC9999.x \
+	MCMD9999 dir1/MCMC9999 vol2MCMC9999; do
+	mkdir -p "$d"
+	echo "hello" > "$d"/file0
+done
 # A plain directory "~" in the root, addressed by "\~\".
 mkdir '~'
 
@@ -35,6 +47,9 @@ echo "hello" > dir1/dir2/file0
 # vol2 lies inside vol1: its file0 is also \\vol1\vol2\file0
 mkdir vol2
 echo "hello" > vol2/file0
+# another manufacturer's directory at the root of vol2
+mkdir vol2/MCMC9999
+echo "hello" > vol2/MCMC9999/file0
 
 "$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1k 1024
 "$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1m 1048576

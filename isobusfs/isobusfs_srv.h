@@ -72,6 +72,13 @@ struct isobusfs_srv_client {
 	char current_dir[ISOBUSFS_SRV_MAX_PATH_LEN];
 };
 
+/* 5.5: the manufacturer code, bits 21 to 31 of the client's NAME */
+static inline unsigned int
+isobusfs_srv_client_mfr_code(const struct isobusfs_srv_client *client)
+{
+	return (client->name >> 21) & 0x7ff;
+}
+
 struct isobusfs_srv_volume {
 	char *name;
 	char *path;

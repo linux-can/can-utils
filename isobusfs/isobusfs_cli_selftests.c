@@ -382,7 +382,9 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
  * of the client: "MCMC" and the manufacturer code from its NAME (5.5), 0 for
  * a client without a NAME. The code is byte 4 of the NAME and the top
  * 3 bits of byte 3 (ISO 11783-5), taken here without the server's code so
- * that the test checks it.
+ * that the test checks it. "MCMC0001" is replaced by the directory of
+ * another code: 0, or 1 for code 0, as isobusfs_create_test_dirs.sh
+ * makes it.
  */
 static const char *isobusfs_cli_test_mfs_path(struct isobusfs_priv *priv,
 					      const char *path)
@@ -390,15 +392,18 @@ static const char *isobusfs_cli_test_mfs_path(struct isobusfs_priv *priv,
 	static char mfs_path[ISOBUSFS_MAX_PATH_NAME_LENGTH];
 	uint64_t name = priv->sockname.can_addr.j1939.name;
 	uint8_t byte3 = name >> 16, byte4 = name >> 24;
+	unsigned int code = (byte4 << 3) | (byte3 >> 5);
 	const char *mcmc = strstr(path, "MCMC0000");
 
-	if (!mcmc)
-		return path;
+	if (!mcmc) {
+		mcmc = strstr(path, "MCMC0001");
+		if (!mcmc)
+			return path;
+		code = code ? 0 : 1;
+	}
 
 	snprintf(mfs_path, sizeof(mfs_path), "%.*sMCMC%04u%s",
-		 (int)(mcmc - path), path,
-		 (unsigned int)((byte4 << 3) | (byte3 >> 5)),
-		 mcmc + strlen("MCMC0000"));
+		 (int)(mcmc - path), path, code, mcmc + strlen("MCMC0000"));
 
 	return mfs_path;
 }
@@ -575,6 +580,51 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	  .any_error = true },
 	/* "~" is the manufacturer-specific directory of the client */
 	{ "~\\msd_dir1\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/* the own one by name, MCMC0000 is replaced by the client's code */
+	{ "\\\\vol1\\MCMC0000\\msd_dir1\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/*
+	 * Code 9999 cannot be a client's (11 bits), so MCMC9999 is always
+	 * another manufacturer's directory (5.5), in any case.
+	 */
+	{ "\\\\vol1\\MCMC9999\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\MCMC9999", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	/* also a missing file: Open File answers it as an existing one */
+	{ "\\\\vol1\\MCMC9999\\no_such_file", 0, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\MCMC9999\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\mcmc9999\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\MCMC9999.\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\MCMC9999..\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	/* also for write access; without truncation, as the file is kept */
+	{ "\\\\vol1\\MCMC9999\\file0", ISOBUSFS_FA_OPEN_FILE_WO, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\MCMC9999\\file0",
+	  ISOBUSFS_FA_OPEN_FILE_WR | ISOBUSFS_FA_OPEN_APPEND, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\dir1\\..\\MCMC9999\\", ISOBUSFS_FA_OPEN_DIR, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED },
+	/* at the root of vol2, which lies inside vol1 */
+	{ "\\\\vol2\\MCMC9999\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	{ "\\\\vol1\\vol2\\MCMC9999\\file0", 0, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED },
+	/* MCMC0001 becomes the directory of code 0, or 1 for code 0 */
+	{ "\\\\vol1\\MCMC0001\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED },
+	/* with an empty name, it may be refused with another error code */
+	{ "\\\\vol1\\\\MCMC9999\\file0", 0, false, ISOBUSFS_ERR_ACCESS_DENIED,
+	  .may_fail = true },
+	{ "\\\\vol1\\\\.\\MCMC9999\\file0", 0, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED, .may_fail = true },
+	{ "\\\\vol1\\dir1\\\\..\\MCMC9999\\file0", 0, false,
+	  ISOBUSFS_ERR_ACCESS_DENIED, .may_fail = true },
+	/* not "MCMC" and four digits at the root: plain directories */
+	{ "\\\\vol1\\MCMC99999\\file0", 0, true },
+	{ "\\\\vol1\\MCMC999\\file0", 0, true },
+	{ "\\\\vol1\\MCMCabcd\\file0", 0, true },
+	{ "\\\\vol1\\MCMC9999.x\\file0", 0, true },
+	{ "\\\\vol1\\MCMD9999\\file0", 0, true },
+	{ "\\\\vol1\\dir1\\MCMC9999\\file0", 0, true },
+	/* not below the root of vol2, only next to it */
+	{ "\\\\vol1\\vol2MCMC9999\\file0", 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
 	  ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 };
@@ -590,6 +640,7 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 		&test_of_patterns[current_of_pattern_test];
 	bool may_fail = tp->may_fail && !test_empty_name_dropped;
 	struct timespec current_time;
+	const char *path;
 	int ret;
 
 	clock_gettime(CLOCK_MONOTONIC, &current_time);
@@ -597,9 +648,9 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 	switch (priv->state) {
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
-		pr_info("Start pattern test: %s", tp->path_name);
-		ret = isobusfs_cli_fa_of_req(priv, tp->path_name,
-					     strlen(tp->path_name), tp->flags);
+		path = isobusfs_cli_test_mfs_path(priv, tp->path_name);
+		pr_info("Start pattern test: %s", path);
+		ret = isobusfs_cli_fa_of_req(priv, path, strlen(path), tp->flags);
 		if (ret)
 			goto test_fail;
 

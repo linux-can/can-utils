@@ -713,9 +713,8 @@ int isobusfs_convert_relative_to_absolute(struct isobusfs_srv_priv *priv,
 	if (current_dir_len == 0)
 		return -EINVAL;
 
-	/* 5.5: the manufacturer code, bits 21 to 31 of the client's NAME */
 	snprintf(mfs_dir, sizeof(mfs_dir), "MCMC%04u",
-		 (unsigned int)((client->name >> 21) & 0x7ff));
+		 isobusfs_srv_client_mfr_code(client));
 
 	ret = isobusfs_handle_path_prefix(mfs_dir, current_dir,
 					  current_dir_len,
