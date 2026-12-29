@@ -24,6 +24,7 @@ int isobusfs_cli_fa_sf_req(struct isobusfs_priv *priv, uint8_t handle,
 	req.offset = htole32(offset);
 
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_SF_RESP;
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req),
 			    &priv->tx_buf_log);
@@ -65,6 +66,7 @@ static int isobusfs_cli_fa_sf_res_log(struct isobusfs_priv *priv,
 		return 0;
 
 	if (res->error_code) {
+		priv->error_code = res->error_code;
 		priv->state = ISOBUSFS_CLI_STATE_SF_FAIL;
 		pr_warn("< rx: Seek File Error - Error code: %d",
 			res->error_code);
@@ -124,6 +126,7 @@ int isobusfs_cli_fa_rf_req(struct isobusfs_priv *priv, uint8_t handle,
 	memset(req.reserved, 0xff, sizeof(req.reserved));
 
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_RF_RESP;
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req), &priv->tx_buf_log);
 	if (ret < 0) {
@@ -209,8 +212,11 @@ static int isobusfs_cli_fa_rf_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
 	} else if (res->error_code && res->error_code != ISOBUSFS_ERR_END_OF_FILE) {
 		pr_warn("read file failed with error code: %i", res->error_code);
+		priv->error_code = res->error_code;
 		priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
 	} else {
+		/* 0, or 45 when the file pointer was at the end of the file */
+		priv->error_code = res->error_code;
 		data_len = isobusfs_cli_fa_rf_res_data_len(msg);
 		if (data_len < 0) {
 			priv->state = ISOBUSFS_CLI_STATE_RF_FAIL;
@@ -280,6 +286,7 @@ int isobusfs_cli_fa_cf_req(struct isobusfs_priv *priv, uint8_t handle)
 	memset(req.reserved, 0xff, sizeof(req.reserved));
 
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_CF_RESP;
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req), &priv->tx_buf_log);
 	if (ret < 0) {
@@ -318,6 +325,7 @@ static int isobusfs_cli_fa_cf_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_CF_FAIL;
 	} else if (res->error_code != 0) {
 		pr_warn("ccd failed with error code: %i", res->error_code);
+		priv->error_code = res->error_code;
 		priv->state = ISOBUSFS_CLI_STATE_CF_FAIL;
 	} else {
 		priv->state = ISOBUSFS_CLI_STATE_CF_DONE;
@@ -400,6 +408,7 @@ int isobusfs_cli_fa_of_req(struct isobusfs_priv *priv, const char *name,
 
 	priv->handle = ISOBUSFS_FILE_HANDLE_ERROR;
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_OF_RESP;
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 	ret = isobusfs_send(priv->sock_main, req, req_len, &priv->tx_buf_log);
 	if (ret < 0) {
 		ret = -errno;
@@ -443,6 +452,7 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_OF_FAIL;
 	} else if (res->error_code != 0) {
 		pr_warn("open file request failed with error code: %i", res->error_code);
+		priv->error_code = res->error_code;
 		priv->state = ISOBUSFS_CLI_STATE_OF_FAIL;
 	} else if (res->handle == ISOBUSFS_FILE_HANDLE_ERROR) {
 		pr_warn("open file request didn't failed with error code, but with handle");
