@@ -59,6 +59,7 @@
 #include "lib.h"
 
 #define DEFAULT_GAP 1 /* ms */
+#define MIN_GAP 50 /* us - used for '-g 0' to prevent a busy loop */
 #define DEFAULT_LOOPS 1 /* only one replay */
 #define CHANNELS 20 /* anyone using more than 20 CAN interfaces at a time? */
 #define STDOUTIDX 65536 /* interface index for printing on stdout - bigger than max uint16 */
@@ -109,8 +110,10 @@ static void print_usage(char *prg)
 			"processing <count> CAN frames)\n");
 	fprintf(stderr,
 		"         -g <ms>      (gap in milli "
-		"seconds - default: %d ms)\n",
-		DEFAULT_GAP);
+		"seconds - default: %d ms)\n"
+		"                      "
+		"(0 = minimum gap of %d us for best timing)\n",
+		DEFAULT_GAP, MIN_GAP);
 	fprintf(stderr, "         -s <s>       (skip gaps in "
 			"timestamps > 's' seconds)\n");
 	fprintf(stderr, "         -x           (disable local "
@@ -368,8 +371,13 @@ int main(int argc, char **argv)
 		printf("interactive mode: press ENTER to process next CAN frame ...\n");
 	}
 
-	sleep_ts.tv_sec = gap / 1000;
-	sleep_ts.tv_nsec = (gap % 1000) * 1000000;
+	if (gap) {
+		sleep_ts.tv_sec = gap / 1000;
+		sleep_ts.tv_nsec = (gap % 1000) * 1000000;
+	} else {
+		sleep_ts.tv_sec = 0;
+		sleep_ts.tv_nsec = MIN_GAP * 1000;
+	}
 
 	/* open socket */
 	if ((s = socket(PF_CAN, SOCK_RAW, CAN_RAW)) < 0) {
