@@ -114,6 +114,8 @@ struct isobusfs_priv {
 
 	struct libj1939_cmn cmn;
 	uint8_t handle;
+	/* attributes of the handle from the last Open File Response, B.15 */
+	uint8_t attributes;
 
 	uint32_t read_offset;
 	uint8_t *read_data;

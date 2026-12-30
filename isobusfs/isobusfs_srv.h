@@ -73,6 +73,12 @@ struct isobusfs_srv_handles {
 	off_t offset;
 	int32_t dir_pos;
 	DIR *dir;
+	/* A.2.3.3 search pattern of a directory handle, or NULL */
+	char *pattern;
+	/* volume the handle was opened through */
+	struct isobusfs_srv_volume *volume;
+	/* B.15 bits 7 to 5, which describe the volume of the handle */
+	uint8_t volume_attributes;
 	struct isobusfs_srv_client *clients[ISOBUSFS_SRV_MAX_CLIENTS];
 };
 
@@ -141,6 +147,9 @@ struct isobusfs_srv_client *isobusfs_srv_get_client_by_msg(
 /* isobusfs_srv_dh.c */
 int isobusfs_srv_rx_cg_dh(struct isobusfs_srv_priv *priv,
 			  struct isobusfs_msg *msg);
+struct isobusfs_srv_volume *
+isobusfs_srv_find_volume(struct isobusfs_srv_priv *priv, const char *path,
+			 size_t path_size);
 int isobusfs_path_to_linux_path(struct isobusfs_srv_priv *priv,
 		const char *isobusfs_path, size_t isobusfs_path_size,
 		char *linux_path, size_t linux_path_size);

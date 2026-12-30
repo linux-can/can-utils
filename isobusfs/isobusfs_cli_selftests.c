@@ -449,17 +449,47 @@ test_fail:
 	return ret;
 }
 
+/*
+ * B.15 bits 7 to 5 of the test volume: case-sensitive from FS version 3 on,
+ * not removable (isobusfs_create_test_dirs.sh), long filenames. A server
+ * started with --removable-volume fails tests 6 and 9.
+ */
+static uint8_t isobusfs_cli_test_volume_attr(struct isobusfs_priv *priv)
+{
+	uint8_t attributes = ISOBUSFS_ATTR_NOT_REMOVABLE |
+			     ISOBUSFS_ATTR_LONG_FILENAME;
+
+	if (priv->fs_version >= 3)
+		attributes |= ISOBUSFS_ATTR_CASE_SENSITIVE;
+
+	return attributes;
+}
+
+#define ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK \
+	(ISOBUSFS_ATTR_CASE_SENSITIVE | ISOBUSFS_ATTR_NOT_REMOVABLE | \
+	 ISOBUSFS_ATTR_LONG_FILENAME)
+
 struct isobusfs_cli_test_of_path {
 	const char *path_name;
 	uint8_t flags;
 	bool expect_pass;
 	/* error code of the response when expect_pass is false */
 	uint8_t error_code;
+	/* the opened handle is a directory, B.15 bit 4 */
+	bool is_dir;
 };
 
 static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	/* a directory opened as a file */
 	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
+	{ "\\\\vol1\\dir1\\dir2\\", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/* "\\name" opens the volume, the volume list cannot be listed yet */
+	{ "\\\\vol1", ISOBUSFS_FA_OPEN_DIR, true, 0, true },
+	/* a search pattern has no '/' and no control character (A.2.2.1) */
+	{ "\\\\vol1\\dir1\\a/b", ISOBUSFS_FA_OPEN_DIR, false,
+	  ISOBUSFS_ERR_INVALID_SRC_NAME },
+	{ "\\\\vol1\\dir1\\a\x01" "b", ISOBUSFS_FA_OPEN_DIR, false,
+	  ISOBUSFS_ERR_INVALID_SRC_NAME },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
 	/* a single "\" starts at the root of the current volume */
 	{ "\\dir1\\dir2\\file0", 0, true },
@@ -468,6 +498,8 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 };
 
 size_t current_of_pattern_test;
+/* handle opened by the current row and not closed yet */
+static uint8_t test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
 
 static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 {
@@ -490,6 +522,7 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_VOLUME_STATUS:
 	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
 		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
 			ret = -ETIMEDOUT;
@@ -510,26 +543,85 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 			goto test_fail;
 		}
 
-		priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
+		if (priv->handle != ISOBUSFS_FILE_HANDLE_ERROR) {
+			pr_err("pattern test failed: %s: handle %d, expected %d",
+			       tp->path_name, priv->handle,
+			       ISOBUSFS_FILE_HANDLE_ERROR);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		/* C.1.7: nothing is open, so the volume is "Present" */
+		ret = isobusfs_cli_volume_status_req(priv, 0, strlen("\\\\vol1"),
+						     "\\\\vol1");
+		if (ret)
+			goto test_fail;
+
 		break;
 	case ISOBUSFS_CLI_STATE_OF_DONE:
+		test_of_handle = priv->handle;
+
 		if (!tp->expect_pass) {
 			pr_err("pattern test failed: %s", tp->path_name);
 			ret = -EINVAL;
 			goto test_fail;
 		}
 
-		if (priv->handle != ISOBUSFS_FILE_HANDLE_ERROR)
-			isobusfs_cli_fa_cf_req(priv, priv->handle);
+		if (!!(priv->attributes & ISOBUSFS_ATTR_DIRECTORY) != tp->is_dir ||
+		    (priv->attributes & ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK) !=
+		    isobusfs_cli_test_volume_attr(priv)) {
+			pr_err("pattern test failed: %s: attributes 0x%02x",
+			       tp->path_name, priv->attributes);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		if (priv->handle == ISOBUSFS_FILE_HANDLE_ERROR) {
+			priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
+			break;
+		}
+
+		/* C.1.7: the volume is "In use" while the handle is open */
+		ret = isobusfs_cli_volume_status_req(priv, 0, strlen("\\\\vol1"),
+						     "\\\\vol1");
+		if (ret)
+			goto test_fail;
+
+		break;
+	case ISOBUSFS_CLI_STATE_VOLUME_STATUS_DONE: {
+		/* "In use" after an open, "Present" after a close or failed open */
+		uint8_t status = test_of_handle != ISOBUSFS_FILE_HANDLE_ERROR ?
+			ISOBUSFS_VOL_STATUS_IN_USE : ISOBUSFS_VOL_STATUS_PRESENT;
+
+		if (priv->error_code || priv->vol_status != status) {
+			pr_err("pattern test failed: %s: volume status %u, error code %d, expected status %u",
+			       tp->path_name, priv->vol_status,
+			       priv->error_code, status);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		if (test_of_handle != ISOBUSFS_FILE_HANDLE_ERROR)
+			isobusfs_cli_fa_cf_req(priv, test_of_handle);
 		else
 			priv->state = ISOBUSFS_CLI_STATE_TEST_DONE;
 
 		break;
+	}
 	case ISOBUSFS_CLI_STATE_CF_FAIL:
+		test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
 		pr_err("failed to close file: %s", tp->path_name);
 		ret = -EINVAL;
 		goto test_fail;
 	case ISOBUSFS_CLI_STATE_CF_DONE:
+		/* C.1.7: after the close, the volume is "Present" again */
+		test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
+		ret = isobusfs_cli_volume_status_req(priv, 0, strlen("\\\\vol1"),
+						     "\\\\vol1");
+		if (ret)
+			goto test_fail;
+
+		break;
 	case ISOBUSFS_CLI_STATE_TEST_DONE:
 		current_of_pattern_test++;
 
@@ -548,6 +640,259 @@ static int isobusfs_cli_test_of_req(struct isobusfs_priv *priv, bool *complete)
 	return 0;
 
 test_fail:
+	/* do not leave the handle open on the server */
+	if (test_of_handle != ISOBUSFS_FILE_HANDLE_ERROR) {
+		isobusfs_cli_fa_cf_req(priv, test_of_handle);
+		test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
+	}
+	*complete = true;
+	return ret;
+}
+
+/*
+ * vol2 of the selftest lies inside vol1, so one file is open through both
+ * volumes. C.1.7: each volume is "In use" while a file is open through it;
+ * the server counts the volume a file was opened through. The server gives
+ * each volume its own handle; the test only requires that both volumes
+ * report "In use".
+ */
+enum isobusfs_cli_test_two_vol_op {
+	TEST_TWO_VOL_OPEN,
+	TEST_TWO_VOL_OPEN_MISSING,
+	TEST_TWO_VOL_CLOSE,
+	TEST_TWO_VOL_READ,
+	TEST_TWO_VOL_STATUS,
+};
+
+#define TWO_VOL_NO_SLOT		-1
+
+struct isobusfs_cli_test_two_vol_step {
+	enum isobusfs_cli_test_two_vol_op op;
+	/* the file to open, or the volume to ask for */
+	const char *name;
+	/* index into test_two_vol_handles[] to store or close */
+	unsigned int slot;
+	/* open: a slot with another file, whose handle must differ */
+	int differs_from;
+	/* close: a slot whose handle may equal this one; then no close */
+	int shares_with;
+	/* the expected volume status */
+	uint8_t status;
+};
+
+#define TWO_VOL_OPEN(n, s, d) \
+	{ .op = TEST_TWO_VOL_OPEN, .name = (n), .slot = (s), .differs_from = (d), \
+	  .shares_with = TWO_VOL_NO_SLOT }
+#define TWO_VOL_OPEN_MISSING(n, s) \
+	{ .op = TEST_TWO_VOL_OPEN_MISSING, .name = (n), .slot = (s), \
+	  .differs_from = TWO_VOL_NO_SLOT, .shares_with = TWO_VOL_NO_SLOT }
+#define TWO_VOL_CLOSE(s, sh) \
+	{ .op = TEST_TWO_VOL_CLOSE, .slot = (s), .differs_from = TWO_VOL_NO_SLOT, \
+	  .shares_with = (sh) }
+#define TWO_VOL_READ(s) \
+	{ .op = TEST_TWO_VOL_READ, .slot = (s), \
+	  .differs_from = TWO_VOL_NO_SLOT, .shares_with = TWO_VOL_NO_SLOT }
+#define TWO_VOL_STATUS(n, st) \
+	{ .op = TEST_TWO_VOL_STATUS, .name = (n), .differs_from = TWO_VOL_NO_SLOT, \
+	  .shares_with = TWO_VOL_NO_SLOT, .status = (st) }
+
+static const struct isobusfs_cli_test_two_vol_step test_two_vol_steps[] = {
+	TWO_VOL_OPEN("\\\\vol1\\vol2\\file0", 0, TWO_VOL_NO_SLOT),
+	TWO_VOL_OPEN("\\\\vol2\\file0", 1, TWO_VOL_NO_SLOT),
+	TWO_VOL_STATUS("\\\\vol1", ISOBUSFS_VOL_STATUS_IN_USE),
+	TWO_VOL_STATUS("\\\\vol2", ISOBUSFS_VOL_STATUS_IN_USE),
+	/* a failed open leaves the volume of the open handles alone */
+	TWO_VOL_OPEN_MISSING("\\\\vol2\\no_such_file", 2),
+	TWO_VOL_STATUS("\\\\vol1", ISOBUSFS_VOL_STATUS_IN_USE),
+	/* another file on vol1 gets its own handle */
+	TWO_VOL_OPEN("\\\\vol1\\dir1\\dir2\\file0", 2, 0),
+	TWO_VOL_CLOSE(2, TWO_VOL_NO_SLOT),
+	/*
+	 * The same file through the same volume may get the same handle. The
+	 * server then counts one open for the client, so it is closed once.
+	 */
+	TWO_VOL_OPEN("\\\\vol1\\vol2\\file0", 3, TWO_VOL_NO_SLOT),
+	TWO_VOL_CLOSE(3, 0),
+	TWO_VOL_STATUS("\\\\vol1", ISOBUSFS_VOL_STATUS_IN_USE),
+	TWO_VOL_CLOSE(1, TWO_VOL_NO_SLOT),
+	/* slot 0 still reads the file after the other closes */
+	TWO_VOL_READ(0),
+	TWO_VOL_STATUS("\\\\vol2", ISOBUSFS_VOL_STATUS_PRESENT),
+	TWO_VOL_STATUS("\\\\vol1", ISOBUSFS_VOL_STATUS_IN_USE),
+	TWO_VOL_CLOSE(0, TWO_VOL_NO_SLOT),
+	TWO_VOL_STATUS("\\\\vol1", ISOBUSFS_VOL_STATUS_PRESENT),
+};
+
+/* the content of file0, from isobusfs_create_test_dirs.sh */
+#define TWO_VOL_FILE0		"hello"
+
+static size_t test_two_vol_step;
+static uint8_t test_two_vol_handles[4];
+
+static int
+isobusfs_cli_test_two_vol_send(struct isobusfs_priv *priv,
+			       const struct isobusfs_cli_test_two_vol_step *step)
+{
+	switch (step->op) {
+	case TEST_TWO_VOL_OPEN:
+	case TEST_TWO_VOL_OPEN_MISSING:
+		return isobusfs_cli_fa_of_req(priv, step->name,
+					      strlen(step->name),
+					      ISOBUSFS_FA_OPEN_FILE_RO);
+	case TEST_TWO_VOL_CLOSE:
+		return isobusfs_cli_fa_cf_req(priv,
+					      test_two_vol_handles[step->slot]);
+	case TEST_TWO_VOL_READ:
+		return isobusfs_cli_fa_rf_req(priv,
+					      test_two_vol_handles[step->slot],
+					      strlen(TWO_VOL_FILE0));
+	case TEST_TWO_VOL_STATUS:
+		return isobusfs_cli_volume_status_req(priv, 0,
+						      strlen(step->name),
+						      step->name);
+	}
+
+	return -EINVAL;
+}
+
+static int isobusfs_cli_test_two_vol(struct isobusfs_priv *priv,
+				     bool *complete)
+{
+	const struct isobusfs_cli_test_two_vol_step *step =
+		&test_two_vol_steps[test_two_vol_step];
+	struct timespec current_time;
+	unsigned int i, j;
+	int ret;
+
+	clock_gettime(CLOCK_MONOTONIC, &current_time);
+
+	switch (priv->state) {
+	case ISOBUSFS_CLI_STATE_SELFTEST:
+		test_two_vol_step = 0;
+		for (i = 0; i < ARRAY_SIZE(test_two_vol_handles); i++)
+			test_two_vol_handles[i] = ISOBUSFS_FILE_HANDLE_ERROR;
+		step = &test_two_vol_steps[0];
+		goto send;
+	case ISOBUSFS_CLI_STATE_WAIT_OF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_VOLUME_STATUS:
+	case ISOBUSFS_CLI_STATE_WAIT_CF_RESP:
+	case ISOBUSFS_CLI_STATE_WAIT_RF_RESP:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto test_fail;
+		}
+		return 0;
+	case ISOBUSFS_CLI_STATE_RF_DONE: {
+		bool data_ok = priv->read_data_len == strlen(TWO_VOL_FILE0) &&
+			!memcmp(priv->read_data, TWO_VOL_FILE0,
+				priv->read_data_len);
+
+		free(priv->read_data);
+		priv->read_data = NULL;
+		if (!data_ok) {
+			pr_err("two volumes test failed: wrong data through slot %u",
+			       step->slot);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+		break;
+	}
+	case ISOBUSFS_CLI_STATE_RF_FAIL:
+		pr_err("two volumes test failed: read through slot %u, error code %d",
+		       step->slot, priv->error_code);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_OF_DONE:
+		test_two_vol_handles[step->slot] = priv->handle;
+		if (step->op == TEST_TWO_VOL_OPEN_MISSING) {
+			pr_err("two volumes test failed: %s: opened", step->name);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+		if (priv->handle == ISOBUSFS_FILE_HANDLE_ERROR) {
+			pr_err("two volumes test failed: %s: no handle",
+			       step->name);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+		if (step->differs_from != TWO_VOL_NO_SLOT &&
+		    priv->handle == test_two_vol_handles[step->differs_from]) {
+			pr_err("two volumes test failed: %s: handle %u of another file",
+			       step->name, priv->handle);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_OF_FAIL:
+		if (step->op == TEST_TWO_VOL_OPEN_MISSING &&
+		    priv->error_code == ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND)
+			break;
+		pr_err("two volumes test failed: %s: error code %d",
+		       step->name, priv->error_code);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_CF_DONE:
+		test_two_vol_handles[step->slot] = ISOBUSFS_FILE_HANDLE_ERROR;
+		break;
+	case ISOBUSFS_CLI_STATE_CF_FAIL:
+		test_two_vol_handles[step->slot] = ISOBUSFS_FILE_HANDLE_ERROR;
+		pr_err("two volumes test failed: close of handle slot %u",
+		       step->slot);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_VOLUME_STATUS_DONE:
+		if (priv->error_code || priv->vol_status != step->status) {
+			pr_err("two volumes test failed: step %zu, %s: volume status %u, error code %d, expected status %u",
+			       test_two_vol_step, step->name, priv->vol_status,
+			       priv->error_code, step->status);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+		break;
+	default:
+		pr_err("%s:%i: unknown state: %d", __func__, __LINE__, priv->state);
+		ret = -EINVAL;
+		goto test_fail;
+	}
+
+	for (;;) {
+		test_two_vol_step++;
+		if (test_two_vol_step >= ARRAY_SIZE(test_two_vol_steps)) {
+			*complete = true;
+			return 0;
+		}
+		step = &test_two_vol_steps[test_two_vol_step];
+		if (step->op != TEST_TWO_VOL_CLOSE ||
+		    step->shares_with == TWO_VOL_NO_SLOT ||
+		    test_two_vol_handles[step->slot] !=
+		    test_two_vol_handles[step->shares_with])
+			break;
+		/* the open reused the handle of the other slot: no close */
+		test_two_vol_handles[step->slot] = ISOBUSFS_FILE_HANDLE_ERROR;
+	}
+
+send:
+	test_start_time = current_time;
+	ret = isobusfs_cli_test_two_vol_send(priv, step);
+	if (ret)
+		goto test_fail;
+
+	return 0;
+
+test_fail:
+	/* do not leave a handle open on the server, and close each once */
+	for (i = 0; i < ARRAY_SIZE(test_two_vol_handles); i++) {
+		if (test_two_vol_handles[i] == ISOBUSFS_FILE_HANDLE_ERROR)
+			continue;
+
+		isobusfs_cli_fa_cf_req(priv, test_two_vol_handles[i]);
+		for (j = i + 1; j < ARRAY_SIZE(test_two_vol_handles); j++) {
+			if (test_two_vol_handles[j] == test_two_vol_handles[i])
+				test_two_vol_handles[j] =
+					ISOBUSFS_FILE_HANDLE_ERROR;
+		}
+		test_two_vol_handles[i] = ISOBUSFS_FILE_HANDLE_ERROR;
+	}
 	*complete = true;
 	return ret;
 }
@@ -1072,10 +1417,15 @@ test_fail:
 
 struct isobusfs_cli_test_dir_entry {
 	const char *dir_name;
+	/* NULL: the listing must be empty */
 	const char *entry_name;
 	/* attribute bits to compare, and the value they must have */
 	uint8_t attr_mask;
 	uint8_t attr_value;
+	/* number of listed entries, 0 for not checked */
+	uint16_t count;
+	/* keep the handle open until the next row is done */
+	bool keep_open;
 };
 
 /*
@@ -1088,11 +1438,54 @@ static struct isobusfs_cli_test_dir_entry test_dir_entries[] = {
 	{ "\\\\vol1\\dir1\\dir2\\", "file1m", ISOBUSFS_ATTR_DIRECTORY, 0 },
 	{ "\\\\vol1\\dir1\\dir2\\", "dir3", ISOBUSFS_ATTR_DIRECTORY,
 	  ISOBUSFS_ATTR_DIRECTORY },
+	/* a space and UTF-8 characters are valid in a name */
+	{ "\\\\vol1\\dir1\\dir2\\", "with space", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	{ "\\\\vol1\\dir1\\dir2\\", "unicode_名字", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY },
+	/* a name not ending in '\' is a search pattern (A.2.3.3) */
+	{ "\\\\vol1\\dir1\\dir2", "dir2", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY, 1 },
+	/* two patterns on one directory can be open at once */
+	{ "\\\\vol1\\dir1\\dir2\\file?", "file0", ISOBUSFS_ATTR_DIRECTORY, 0, 1,
+	  true },
+	{ "\\\\vol1\\dir1\\dir2\\file*", "file1m", ISOBUSFS_ATTR_DIRECTORY, 0, 3 },
+	{ "\\\\vol1\\dir1\\dir2\\file0*", "file0", ISOBUSFS_ATTR_DIRECTORY, 0, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\*1?", "file1k", ISOBUSFS_ATTR_DIRECTORY, 0, 2 },
+	{ "\\\\vol1\\dir1\\dir2\\unicode_??", "unicode_名字",
+	  ISOBUSFS_ATTR_DIRECTORY, ISOBUSFS_ATTR_DIRECTORY, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\*_??", "unicode_名字",
+	  ISOBUSFS_ATTR_DIRECTORY, ISOBUSFS_ATTR_DIRECTORY, 1 },
+	{ "\\\\vol1\\dir1\\dir2\\file9*", NULL },
+	/* '?' is exactly one character, and the match is case-sensitive */
+	{ "\\\\vol1\\dir1\\dir2\\file0?", NULL },
+	{ "\\\\vol1\\dir1\\dir2\\FILE*", NULL },
+	/* "." and ".." are not patterns, they are part of the path (A.2.3.1) */
+	{ "\\\\vol1\\dir1\\dir2\\dir3\\..", "dir3", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY },
+	{ "\\\\vol1\\dir1\\dir2\\.", "file0", ISOBUSFS_ATTR_DIRECTORY, 0 },
+	/* a pattern in the manufacturer-specific directory */
+	{ "~\\msd*", "msd_dir1", ISOBUSFS_ATTR_DIRECTORY,
+	  ISOBUSFS_ATTR_DIRECTORY, 1 },
 };
+
+/* A.2.2.1: a name has no byte below 0x20, no 0x7F, '\', '*' or '?' */
+static bool isobusfs_cli_test_is_bad_name(const char *name)
+{
+	const unsigned char *p;
+
+	for (p = (const unsigned char *)name; *p; p++) {
+		if (*p < 0x20 || *p == 0x7f)
+			return true;
+	}
+
+	return strpbrk(name, "\\*?") != NULL;
+}
 
 size_t current_dir_entry_test;
 /* Count of the last Read File Response on the directory */
 static uint16_t test_rd_count;
+/* handle of a keep_open row */
+static uint8_t test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
 
 /*
  * The Count of a Read File Response on a directory handle is a number of
@@ -1153,6 +1546,9 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	uint8_t attributes;
 	uint32_t file_size;
 	uint16_t entries = 0;
+	bool dot_entry = false;
+	bool bad_name = false;
+	bool bad_volume_attr = false;
 	bool found = false;
 	uint8_t found_attr = 0;
 	size_t pos = 0, data_len;
@@ -1164,7 +1560,7 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
 		pr_info("Start directory test: %s, entry %s", tp->dir_name,
-			tp->entry_name);
+			tp->entry_name ? tp->entry_name : "(none)");
 		ret = isobusfs_cli_fa_of_req(priv, tp->dir_name,
 					     strlen(tp->dir_name),
 					     ISOBUSFS_FA_OPEN_DIR);
@@ -1186,7 +1582,15 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_OF_DONE:
+		if (priv->handle == test_rd_kept) {
+			pr_err("directory test failed: %s: handle %u is still open",
+			       tp->dir_name, priv->handle);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
 		test_start_time = current_time;
+		priv->error_code = 0;
 		ret = isobusfs_cli_send_and_register_fa_rf_event(priv,
 				priv->handle,
 				ISOBUSFS_MAX_DATA_LENGH / ISOBUSFS_MIN_DIR_ENTRY_SIZE,
@@ -1209,7 +1613,14 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 							    &file_time,
 							    &file_size)) {
 			entries++;
-			if (!strcmp(name, tp->entry_name)) {
+			if (!strcmp(name, ".") || !strcmp(name, ".."))
+				dot_entry = true;
+			if (isobusfs_cli_test_is_bad_name(name))
+				bad_name = true;
+			if ((attributes & ISOBUSFS_CLI_TEST_VOLUME_ATTR_MASK) !=
+			    isobusfs_cli_test_volume_attr(priv))
+				bad_volume_attr = true;
+			if (tp->entry_name && !strcmp(name, tp->entry_name)) {
 				found = true;
 				found_attr = attributes;
 			}
@@ -1228,19 +1639,61 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 			goto close_fail;
 		}
 
-		if (!found) {
+		/* A.2.3.1: "." and ".." are not reported in a listing */
+		if (dot_entry) {
+			pr_err("directory test failed: \".\" or \"..\" listed in %s",
+			       tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (bad_name) {
+			pr_err("directory test failed: a name A.2.2.1 excludes listed in %s",
+			       tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (bad_volume_attr) {
+			pr_err("directory test failed: an entry in %s with volume attributes other than 0x%02x",
+			       tp->dir_name, isobusfs_cli_test_volume_attr(priv));
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (tp->count && entries != tp->count) {
+			pr_err("directory test failed: %u entries in %s, expected %u",
+			       entries, tp->dir_name, tp->count);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (!tp->entry_name && entries) {
+			pr_err("directory test failed: %u entries in %s, expected none",
+			       entries, tp->dir_name);
+			ret = -EINVAL;
+			goto close_fail;
+		}
+
+		if (tp->entry_name && !found) {
 			pr_err("directory test failed: no entry %s in %s",
 			       tp->entry_name, tp->dir_name);
 			ret = -EINVAL;
 			goto close_fail;
 		}
 
-		if ((found_attr & tp->attr_mask) != tp->attr_value) {
+		if (found && (found_attr & tp->attr_mask) != tp->attr_value) {
 			pr_err("directory test failed: %s in %s: attributes 0x%02x, expected 0x%02x under mask 0x%02x",
 			       tp->entry_name, tp->dir_name, found_attr,
 			       tp->attr_value, tp->attr_mask);
 			ret = -EINVAL;
 			goto close_fail;
+		}
+
+		if (tp->keep_open) {
+			test_rd_kept = priv->handle;
+			priv->state = ISOBUSFS_CLI_STATE_CF_DONE;
+			break;
 		}
 
 		test_start_time = current_time;
@@ -1250,6 +1703,17 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 
 		break;
 	case ISOBUSFS_CLI_STATE_RF_FAIL:
+		/* an empty listing ends at once */
+		if (!tp->entry_name &&
+		    priv->error_code == ISOBUSFS_ERR_END_OF_FILE) {
+			test_start_time = current_time;
+			ret = isobusfs_cli_fa_cf_req(priv, priv->handle);
+			if (ret)
+				goto test_fail;
+
+			break;
+		}
+
 		pr_err("directory test failed: %s: read failed, error code %d",
 		       tp->dir_name, priv->error_code);
 		ret = -EINVAL;
@@ -1261,6 +1725,18 @@ static int isobusfs_cli_test_rd_req(struct isobusfs_priv *priv, bool *complete)
 		ret = -EINVAL;
 		goto test_fail;
 	case ISOBUSFS_CLI_STATE_CF_DONE:
+		if (!tp->keep_open && test_rd_kept != ISOBUSFS_FILE_HANDLE_ERROR) {
+			uint8_t handle = test_rd_kept;
+
+			test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
+			test_start_time = current_time;
+			ret = isobusfs_cli_fa_cf_req(priv, handle);
+			if (ret)
+				goto test_fail;
+
+			break;
+		}
+
 		current_dir_entry_test++;
 
 		if (current_dir_entry_test >= num_patterns)
@@ -1281,6 +1757,10 @@ close_fail:
 	/* do not leave the directory open on the server */
 	isobusfs_cli_fa_cf_req(priv, priv->handle);
 test_fail:
+	if (test_rd_kept != ISOBUSFS_FILE_HANDLE_ERROR) {
+		isobusfs_cli_fa_cf_req(priv, test_rd_kept);
+		test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
+	}
 	*complete = true;
 	return ret;
 }
@@ -1295,6 +1775,7 @@ struct isobusfs_cli_test_case test_cases[] = {
 	{ isobusfs_cli_test_sf_req, "Seek File request" },
 	{ isobusfs_cli_test_rf_req, "Read File request" },
 	{ isobusfs_cli_test_rd_req, "Read directory request" },
+	{ isobusfs_cli_test_two_vol, "One file through two volumes" },
 };
 
 void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
@@ -1309,9 +1790,11 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 	current_vs_pattern_test = 0;
 	current_dir_pattern_test = 0;
 	current_of_pattern_test = 0;
+	test_of_handle = ISOBUSFS_FILE_HANDLE_ERROR;
 	current_sf_pattern_test = 0;
 	current_rf_pattern_test = 0;
 	current_dir_entry_test = 0;
+	test_rd_kept = ISOBUSFS_FILE_HANDLE_ERROR;
 	priv->run_selftest = true;
 }
 

@@ -13,8 +13,13 @@
 #include "isobusfs_srv.h"
 #include "isobusfs_cmn_fa.h"
 
+/*
+ * A file that is open through two volumes that share a directory has a
+ * handle for each volume, so that each handle keeps its own volume.
+ */
 static struct isobusfs_srv_handles *
-isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path)
+isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path,
+			  const struct isobusfs_srv_volume *volume)
 {
 	unsigned int i;
 
@@ -22,7 +27,8 @@ isobusfs_srv_walk_handles(struct isobusfs_srv_priv *priv, const char *path)
 		if (priv->handles[i].path == NULL)
 			continue;
 
-		if (!strcmp(priv->handles[i].path, path))
+		if (!strcmp(priv->handles[i].path, path) &&
+		    priv->handles[i].volume == volume)
 			return &priv->handles[i];
 	}
 
@@ -77,14 +83,14 @@ static int isobusfs_srv_add_client_to_file(struct isobusfs_srv_handles *file,
 	return -ENOENT;
 }
 
+/* @file is the handle to reuse, or NULL for a new one */
 static int isobusfs_srv_request_file(struct isobusfs_srv_priv *priv,
 				     struct isobusfs_srv_client *client,
+				     struct isobusfs_srv_handles *file,
 				     const char *path, int fd, DIR *dir)
 {
-	struct isobusfs_srv_handles *file;
 	int handle, ret;
 
-	file = isobusfs_srv_walk_handles(priv, path);
 	if (!file) {
 		handle = isobusfs_srv_add_file(priv, path, fd, dir);
 		if (handle < 0)
@@ -163,6 +169,7 @@ static int isobusfs_srv_release_handle(struct isobusfs_srv_priv *priv,
 				else
 					close(hdl->fd);
 				free(hdl->path);
+				free(hdl->pattern);
 				memset(hdl, 0, sizeof(*hdl));
 				priv->handles_count--;
 			}
@@ -194,6 +201,7 @@ void isobusfs_srv_remove_client_from_handles(struct isobusfs_srv_priv *priv,
 
 				if (hdl->refcount == 0) {
 					close(hdl->fd);
+					free(hdl->pattern);
 					memset(hdl, 0, sizeof(*hdl));
 					priv->handles_count--;
 				}
@@ -204,13 +212,107 @@ void isobusfs_srv_remove_client_from_handles(struct isobusfs_srv_priv *priv,
 	}
 }
 
+/*
+ * C.3.3.2: an Open Directory name that does not end in '\' is a search
+ * pattern (A.2.3.3) for the directory before its last '\'. Return the pattern
+ * in *pattern and shorten *name and *len to that directory, ".\" if the name
+ * has no '\'. For a path, set *pattern to NULL. "." and ".." stay part of the
+ * path (A.2.3.1). The volume list "\\" cannot be listed yet, so "\\name" still
+ * opens the volume. The pattern is checked byte by byte, like
+ * isobusfs_srv_is_valid_name().
+ */
+static int isobusfs_srv_split_pattern(const char **name, uint16_t *len,
+				      char **pattern)
+{
+	size_t n = *len;
+	size_t i, j;
+
+	*pattern = NULL;
+
+	for (i = n; i > 0 && (*name)[i - 1] != '\\'; i--)
+		;
+	/* a path ends in '\'; "\\name" is a volume */
+	if (i == n || (i == 2 && (*name)[0] == '\\'))
+		return 0;
+
+	if ((n - i == 1 && (*name)[i] == '.') ||
+	    (n - i == 2 && (*name)[i] == '.' && (*name)[i + 1] == '.'))
+		return 0;
+
+	for (j = i; j < n; j++) {
+		unsigned char c = (*name)[j];
+
+		if (c < 0x20 || c == 0x7f || c == '/')
+			return -EINVAL;
+	}
+
+	*pattern = strndup(*name + i, n - i);
+	if (!*pattern)
+		return -ENOMEM;
+
+	if (i) {
+		*len = i;
+	} else {
+		*name = ".\\";
+		*len = 2;
+	}
+
+	return 0;
+}
+
+/* Skip one character; a UTF-8 sequence counts as one */
+static const char *isobusfs_srv_next_char(const char *s)
+{
+	s++;
+	while ((*(const unsigned char *)s & 0xc0) == 0x80)
+		s++;
+
+	return s;
+}
+
+/*
+ * A.2.3.3: '*' stands for 0 or more characters, '?' for one. There are no
+ * '[' classes or '\' escapes as in fnmatch(3). The match is case-sensitive,
+ * like the lookup of a path in the Linux file system and as B.15 bit 7
+ * reports it.
+ */
+static bool isobusfs_srv_match(const char *pattern, const char *name)
+{
+	const char *star_pattern = NULL, *star_name = NULL;
+
+	while (*name) {
+		if (*pattern == '*') {
+			pattern++;
+			star_pattern = pattern;
+			star_name = name;
+		} else if (*pattern == '?') {
+			pattern++;
+			name = isobusfs_srv_next_char(name);
+		} else if (*pattern && *pattern == *name) {
+			pattern++;
+			name++;
+		} else if (star_pattern) {
+			/* let the last '*' take one more character */
+			star_name = isobusfs_srv_next_char(star_name);
+			pattern = star_pattern;
+			name = star_name;
+		} else {
+			return false;
+		}
+	}
+
+	while (*pattern == '*')
+		pattern++;
+
+	return !*pattern;
+}
+
 static int isobusfs_srv_fa_open_directory(struct isobusfs_srv_priv *priv,
 					  struct isobusfs_srv_client *client,
 					  const char *path, size_t path_len,
-					  uint8_t *handle)
+					  char *pattern, uint8_t *handle)
 {
 	char linux_path[ISOBUSFS_SRV_MAX_PATH_LEN];
-	struct isobusfs_srv_handles *hdl;
 	struct stat file_stat;
 	int file_index, fd;
 	DIR *dir;
@@ -219,12 +321,6 @@ static int isobusfs_srv_fa_open_directory(struct isobusfs_srv_priv *priv,
 	ret = isobusfs_path_to_linux_path(priv, path, path_len, linux_path, sizeof(linux_path));
 	if (ret < 0)
 		return ret;
-
-	hdl = isobusfs_srv_walk_handles(priv, linux_path);
-	if (hdl) {
-		pr_err("%s: Path %s is already opened\n", __func__, linux_path);
-		return ISOBUSFS_ERR_OTHER;
-	}
 
 	dir = opendir(linux_path);
 	if (!dir) {
@@ -257,13 +353,21 @@ static int isobusfs_srv_fa_open_directory(struct isobusfs_srv_priv *priv,
 		return ISOBUSFS_ERR_INVALID_ACCESS;
 	}
 
-	file_index = isobusfs_srv_request_file(priv, client, linux_path, fd,
-					       dir);
+	/*
+	 * Each Open Directory gets its own handle: two patterns can name the
+	 * same directory.
+	 */
+	file_index = isobusfs_srv_add_file(priv, linux_path, fd, dir);
 	if (file_index < 0) {
 		closedir(dir);
 		return file_index;
 	}
 
+	/* cannot fail: all client slots of a new handle are free */
+	isobusfs_srv_add_client_to_file(&priv->handles[file_index], client);
+
+	/* the handle owns the pattern from here on */
+	priv->handles[file_index].pattern = pattern;
 	*handle = (uint8_t)file_index;
 
 	return 0;
@@ -272,6 +376,7 @@ static int isobusfs_srv_fa_open_directory(struct isobusfs_srv_priv *priv,
 static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 				     struct isobusfs_srv_client *client,
 				     const char *path, size_t path_len,
+				     const struct isobusfs_srv_volume *volume,
 				     uint8_t flags, uint8_t *handle)
 {
 	char linux_path[ISOBUSFS_SRV_MAX_PATH_LEN];
@@ -310,7 +415,7 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 		open_flags |= O_APPEND;
 
 	/* Check if the file is already opened */
-	hdl = isobusfs_srv_walk_handles(priv, linux_path);
+	hdl = isobusfs_srv_walk_handles(priv, linux_path, volume);
 	if (hdl) {
 		pr_warn("Handle: %s is already opened by client: %x\n",
 			linux_path, client->addr);
@@ -351,8 +456,8 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 	/* Request the file, which also handles refcount and client list 
 	 * updates
 	 */
-	file_index = isobusfs_srv_request_file(priv, client, linux_path, fd,
-					       NULL);
+	file_index = isobusfs_srv_request_file(priv, client, hdl, linux_path,
+					       fd, NULL);
 	if (file_index < 0) {
 		close(fd);
 		return file_index;
@@ -363,6 +468,38 @@ static int isobusfs_srv_fa_open_file(struct isobusfs_srv_priv *priv,
 	return 0;
 }
 
+/*
+ * B.15 bits 7 to 5 of @volume, which may be NULL. Bit 7 exists from FS
+ * version 3 on, and the server always reports version 4, as --server-version
+ * is not applied yet. Linux looks up names case-sensitively; the server does
+ * not detect a file system that does not, such as vfat.
+ */
+static uint8_t
+isobusfs_srv_volume_attributes(const struct isobusfs_srv_volume *volume)
+{
+	uint8_t attributes = ISOBUSFS_ATTR_CASE_SENSITIVE |
+			     ISOBUSFS_ATTR_LONG_FILENAME;
+
+	if (volume && !volume->removable)
+		attributes |= ISOBUSFS_ATTR_NOT_REMOVABLE;
+
+	return attributes;
+}
+
+/* B.15 bits of an opened handle that the server sets today */
+static uint8_t isobusfs_srv_handle_attributes(struct isobusfs_srv_handles *hdl)
+{
+	uint8_t attributes = hdl->volume_attributes;
+	struct stat st;
+
+	if (fstat(hdl->fd, &st) == 0 && S_ISDIR(st.st_mode))
+		attributes |= ISOBUSFS_ATTR_DIRECTORY;
+	if (access(hdl->path, W_OK) != 0)
+		attributes |= ISOBUSFS_ATTR_READ_ONLY;
+
+	return attributes;
+}
+
 static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 					 struct isobusfs_msg *msg)
 {
@@ -371,7 +508,13 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	uint16_t name_len = le16toh(req->name_len);
 	struct isobusfs_srv_client *client;
 	struct isobusfs_fa_openf_res res;
+	struct isobusfs_srv_volume *volume;
+	struct isobusfs_srv_handles *hdl;
+	const char *name = (char *)req->name;
+	uint16_t dir_len = name_len;
+	uint8_t attributes = 0;
 	uint8_t error_code = 0;
+	char *pattern = NULL;
 	uint8_t access_type;
 	size_t abs_path_len;
 	uint8_t handle = 0;
@@ -396,10 +539,25 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 		goto send_response;
 	}
 
+	access_type = FIELD_GET(ISOBUSFS_FA_OPEN_MASK, req->flags);
+	if (access_type == ISOBUSFS_FA_OPEN_DIR) {
+		ret = isobusfs_srv_split_pattern(&name, &dir_len, &pattern);
+		if (ret < 0) {
+			/*
+			 * B.9: 6 for a pattern against A.2.2.1. The directory
+			 * part still gets 4 from the path conversion.
+			 */
+			error_code = ret == -ENOMEM ? ISOBUSFS_ERR_OUT_OF_MEM :
+				ISOBUSFS_ERR_INVALID_SRC_NAME;
+			goto send_response;
+		}
+	}
+
 	abs_path_len = ISOBUSFS_SRV_MAX_PATH_LEN;
 	abs_path = malloc(abs_path_len);
 	if (!abs_path) {
 		pr_warn("failed to allocate memory");
+		free(pattern);
 		return -ENOMEM;
 	}
 
@@ -408,9 +566,10 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 
 	/* Normalize provided string and convert it to absolute ISOBUS FS path */
 	ret = isobusfs_convert_relative_to_absolute(priv, client->current_dir,
-						    (char *)req->name, name_len,
+						    name, dir_len,
 						    abs_path, abs_path_len);
 	if (ret < 0) {
+		free(pattern);
 		error_code = ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND;
 		goto send_response;
 	}
@@ -418,14 +577,28 @@ static int isobusfs_srv_fa_open_file_req(struct isobusfs_srv_priv *priv,
 	pr_debug("< rx: Open File Request. from client 0x%2x: %.*s. Current directory: %s",
 		 client->addr, name_len, req->name, client->current_dir);
 
-	access_type = FIELD_GET(ISOBUSFS_FA_OPEN_MASK, req->flags);
+	volume = isobusfs_srv_find_volume(priv, abs_path, strlen(abs_path));
+
 	if (access_type == ISOBUSFS_FA_OPEN_DIR) {
 		error_code = isobusfs_srv_fa_open_directory(priv, client, abs_path,
-							    abs_path_len, &handle);
+							    abs_path_len, pattern,
+							    &handle);
+		if (error_code)
+			free(pattern);
 	} else {
 		error_code = isobusfs_srv_fa_open_file(priv, client, abs_path,
-						       abs_path_len, req->flags,
-						       &handle);
+						       abs_path_len, volume,
+						       req->flags, &handle);
+	}
+
+	if (!error_code) {
+		hdl = isobusfs_srv_get_handle(priv, handle);
+		if (hdl) {
+			hdl->volume = volume;
+			hdl->volume_attributes =
+				isobusfs_srv_volume_attributes(hdl->volume);
+			attributes = isobusfs_srv_handle_attributes(hdl);
+		}
 	}
 
 send_response:
@@ -434,7 +607,9 @@ send_response:
 					    ISOBUSFS_FA_F_OPEN_FILE_RES);
 	res.tan = req->tan;
 	res.error_code = error_code;
-	res.handle = handle;
+	/* B.10: 255 when no handle could be assigned */
+	res.handle = error_code ? ISOBUSFS_FILE_HANDLE_ERROR : handle;
+	res.attributes = attributes;
 	memset(&res.reserved[0], 0xff, sizeof(res.reserved));
 
 	/* send to socket */
@@ -522,6 +697,26 @@ static int check_access_with_base(const char *base_dir,
 }
 
 /*
+ * A.2.2.1: a name has no character 0x00 to 0x1F, 0x7F, '\', '*' or '?'.
+ * 0x80 to 0x9F are not checked: the encoding of names is not given, and in
+ * UTF-8 such bytes are part of valid characters. Unlike
+ * isobusfs_validate_path_chars(), '<', '>' and '|' are allowed: A.2.2.1 only
+ * keeps a client from creating such names.
+ */
+static bool isobusfs_srv_is_valid_name(const char *name)
+{
+	const unsigned char *p;
+
+	for (p = (const unsigned char *)name; *p; p++) {
+		if (*p < 0x20 || *p == 0x7f || *p == '\\' || *p == '*' ||
+		    *p == '?')
+			return false;
+	}
+
+	return true;
+}
+
+/*
  * ISO 11783-13:2021 B.21 and B.15:
  * Filters directory entries that can be returned in a Read File response
  * for directory handles while collecting the attributes and name length.
@@ -546,6 +741,18 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 					   size_t *entry_name_len,
 					   uint8_t *attributes)
 {
+	/* A.2.3.1: "." and ".." are not reported in a directory listing */
+	if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+		return false;
+
+	/* a client could not address such an entry */
+	if (!isobusfs_srv_is_valid_name(entry->d_name))
+		return false;
+
+	if (handle->pattern && !isobusfs_srv_match(handle->pattern,
+						   entry->d_name))
+		return false;
+
 	if (check_access_with_base(handle->path, entry->d_name, R_OK) != 0)
 		return false;
 
@@ -556,6 +763,7 @@ static bool isobusfs_srv_dir_entry_visible(struct isobusfs_srv_handles *handle,
 	if (*entry_name_len > ISOBUSFS_MAX_DIR_ENTRY_NAME_LENGTH)
 		return false;
 
+	*attributes |= handle->volume_attributes;
 	if (S_ISDIR(file_stat->st_mode))
 		*attributes |= ISOBUSFS_ATTR_DIRECTORY;
 	if (check_access_with_base(handle->path, entry->d_name, W_OK) != 0)

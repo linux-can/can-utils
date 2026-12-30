@@ -2,11 +2,16 @@
 # SPDX-License-Identifier: LGPL-2.0-only
 # SPDX-FileCopyrightText: 2023 Oleksij Rempel <linux@rempel-privat.de>
 
-# Builds the volume for the selftest of isobusfs-cli in the current
+# Builds the volumes for the selftest of isobusfs-cli in the current
 # directory, which should be empty:
 #
-#   isobusfs-srv -i vcan0 -a 80 -v vol1:<this directory>
+#   isobusfs-srv -i vcan0 -a 80 -v vol1:<this directory> \
+#	-v vol2:<this directory>/vol2 -d vol1
 #   isobusfs-cli -i vcan0 -a 90 -r 80, then the command "selftest"
+#
+# With two volumes, the server needs the default volume -d. Write the two
+# volume paths without a trailing "/", or the server sees two different
+# paths and selftest 10 cannot catch a shared handle.
 
 mkdir -p dir1/dir2/dir3/dir4
 mkdir -p dir1/dir2/dir3/dir5
@@ -17,12 +22,21 @@ mkdir -p dir1/~/~
 mkdir '~'
 
 echo "hello" > dir1/dir2/file0
+# vol2 lies inside vol1: its file0 is also \\vol1\vol2\file0
+mkdir vol2
+echo "hello" > vol2/file0
 
 "$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1k 1024
 "$(dirname "$0")"/isobusfs_create_test_file.sh dir1/dir2/file1m 1048576
 
 # File and directory names testing
 mkdir 'dir1/dir2/special_chars_*?/'
+touch 'dir1/dir2/back\slash'
+touch 'dir1/dir2/star*'
+touch 'dir1/dir2/question?'
+touch $'dir1/dir2/control\001'
+touch $'dir1/dir2/delete\177'
+touch 'dir1/dir2/with space'
 mkdir 'dir1/dir2/unicode_名字'
 
 # Define the long suffix for the filenames

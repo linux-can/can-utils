@@ -453,6 +453,7 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 	} else if (res->error_code != 0) {
 		pr_warn("open file request failed with error code: %i", res->error_code);
 		priv->error_code = res->error_code;
+		priv->handle = res->handle;
 		priv->state = ISOBUSFS_CLI_STATE_OF_FAIL;
 	} else if (res->handle == ISOBUSFS_FILE_HANDLE_ERROR) {
 		pr_warn("open file request didn't failed with error code, but with handle");
@@ -460,6 +461,7 @@ static int isobusfs_cli_fa_open_file_res_log(struct isobusfs_priv *priv,
 	} else {
 		priv->state = ISOBUSFS_CLI_STATE_OF_DONE;
 		priv->handle = res->handle;
+		priv->attributes = res->attributes;
 	}
 
 	pr_debug("< rx: Open File Response. Error code: %i",

@@ -915,7 +915,7 @@ static int cmd_ls(struct isobusfs_priv *priv, const char *options)
 				pr_int("Usage: ls [-t] [path]\n");
 				pr_int("Options:\n");
 				pr_int("  -l\tuse a long listing format\n");
-				pr_int("  path\tDirectory to list\n");
+				pr_int("  path\tDirectory to list, ending in '\\', or a search pattern\n");
 				ret = 0;
 				goto free_options;
 			} else if (strcmp(opt, "-l") == 0) {

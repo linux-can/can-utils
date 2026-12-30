@@ -460,6 +460,20 @@ static int isobusfs_extract_volume_name(const char *src, size_t src_size,
 	return 0;
 }
 
+/* true if a file or directory is open through the volume */
+static bool isobusfs_srv_volume_is_open(struct isobusfs_srv_priv *priv,
+					const struct isobusfs_srv_volume *volume)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(priv->handles); i++) {
+		if (priv->handles[i].path && priv->handles[i].volume == volume)
+			return true;
+	}
+
+	return false;
+}
+
 static int isobusfs_srv_process_volume_status_request(struct isobusfs_srv_priv *priv,
 		struct isobusfs_msg *msg, struct isobusfs_cm_vol_stat_res *resp)
 {
@@ -553,15 +567,20 @@ static int isobusfs_srv_process_volume_status_request(struct isobusfs_srv_priv *
 		 * TODO: Check if the volume is the current directory
 		 * TODO: add hot removal support.
 		 */
+		/* C.1.7: answer "Preparing for removal", not "In use" */
 		resp->volume_status = ISOBUSFS_VOL_STATUS_PREP_TO_REMOVE;
-	} else if (req->volume_mode & ISOBUSFS_VOL_MODE_USED_BY_CLIENT) {
+		return 0;
+	}
+
+	if (req->volume_mode & ISOBUSFS_VOL_MODE_USED_BY_CLIENT) {
 		ret = isobusfs_srv_request_volume(priv, client,
 						  volume);
 		if (ret < 0)
 			return ISOBUSFS_ERR_INVALID_ACCESS;
 	}
 
-	if (volume->refcount > 0)
+	/* C.1.7: also "In use" while a file or directory is open on it */
+	if (volume->refcount > 0 || isobusfs_srv_volume_is_open(priv, volume))
 		resp->volume_status = ISOBUSFS_VOL_STATUS_IN_USE;
 	else
 		resp->volume_status = ISOBUSFS_VOL_STATUS_PRESENT;
