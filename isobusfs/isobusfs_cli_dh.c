@@ -51,6 +51,7 @@ int isobusfs_cli_ccd_req(struct isobusfs_priv *priv, const char *name,
 		       padding_size);
 	}
 
+	priv->error_code = ISOBUSFS_ERR_SUCCESS;
 	priv->state = ISOBUSFS_CLI_STATE_WAIT_CCD_RESP;
 	ret = isobusfs_send(priv->sock_main, req, req_len, &priv->tx_buf_log);
 	if (ret < 0) {
@@ -146,6 +147,7 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
 						      ISOBUSFS_DH_F_GET_CURRENT_DIR_REQ);
 	req.tan = isobusfs_cli_get_next_tan(priv);
 	memset(req.reserved, 0xff, sizeof(req.reserved));
+	priv->current_dir[0] = '\0';
 
 	ret = isobusfs_send(priv->sock_main, &req, sizeof(req), &priv->tx_buf_log);
 	if (ret < 0) {
@@ -166,10 +168,11 @@ int isobusfs_cli_get_current_dir_req(struct isobusfs_priv *priv)
  * The length is bounded by the size of the destination and the result is NUL
  * terminated. Expects a received message; a request that timed out without
  * one is filtered by the callers. Returns -EBADMSG for a message too short
- * to hold the fixed part of the response, or claiming a path name longer
- * than it carries, and -EINVAL for a destination with no room for the
- * terminator. A destination as large as the maximum transfer can deliver
- * never reaches the bound by name_size; that bound is belt and braces.
+ * to hold the fixed part of the response, claiming a path name longer than
+ * it carries or holding a NUL within that length, and -EINVAL for a
+ * destination with no room for the terminator. A destination as large as
+ * the maximum transfer can deliver never reaches the bound by name_size;
+ * that bound is belt and braces.
  */
 int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
 				    char *name, size_t name_size)
@@ -192,6 +195,12 @@ int isobusfs_cli_dh_get_cd_res_name(const struct isobusfs_msg *msg,
 	if (len > received) {
 		pr_warn("path name length %zu, but only %zu bytes received",
 			len, received);
+		return -EBADMSG;
+	}
+
+	/* B.12 counts the characters of the path, not a NUL terminator */
+	if (memchr(res->name, '\0', len)) {
+		pr_warn("path name contains a NUL character");
 		return -EBADMSG;
 	}
 
@@ -241,6 +250,7 @@ static int isobusfs_cli_dh_current_dir_res_log(struct isobusfs_priv *priv,
 		priv->state = ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL;
 		return 0;
 	}
+	memcpy(priv->current_dir, str, sizeof(priv->current_dir));
 
 	total_space = le32toh(res->total_space);
 	free_space = le32toh(res->free_space);

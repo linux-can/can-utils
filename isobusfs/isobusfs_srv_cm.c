@@ -435,26 +435,27 @@ static int isobusfs_srv_handle_ccm(struct isobusfs_srv_priv *priv,
 	return 0;
 }
 
+/* copy the "\\volume" at the start of a path, up to the next backslash */
 static int isobusfs_extract_volume_name(const char *src, size_t src_size,
 					char *dst, size_t dst_size)
 {
-	size_t i = 0, j = 0;
-	size_t n;
+	size_t i;
 
-	if (src == NULL || dst == NULL || dst_size == 0 || src_size == 0)
+	if (!src || !dst || src_size < 3 || dst_size < 3)
 		return -EINVAL;
 
-	if (!(src[0] == '\\' && src[1] == '\\' && src[2] != '\0'))
+	if (src[0] != '\\' || src[1] != '\\' || src[2] == '\0' ||
+	    src[2] == '\\')
 		return -EINVAL;
 
-	n = min((size_t)3, min(src_size, dst_size - 1));
-	memcpy(dst, src, n);
-
-	while (i < src_size && src[i] != '\0' && src[i] != '\\' &&
-	       j < dst_size - 1) {
-		dst[j++] = src[i++];
+	for (i = 0; i < src_size && src[i] != '\0'; i++) {
+		if (i >= 2 && src[i] == '\\')
+			break;
+		if (i == dst_size - 1)
+			return -ENAMETOOLONG;
+		dst[i] = src[i];
 	}
-	dst[j] = '\0';
+	dst[i] = '\0';
 
 	return 0;
 }
@@ -528,8 +529,9 @@ static int isobusfs_srv_process_volume_status_request(struct isobusfs_srv_priv *
 	 * again.
 	 */
 	for (i = 0; i < priv->volume_count; i++) {
-		if (strncmp(priv->volumes[i].name, isobusfs_volume_path,
-		    sizeof(isobusfs_volume_path)) == 0) {
+		/* skip the leading "\\" of the path */
+		if (strcmp(priv->volumes[i].name,
+			   isobusfs_volume_path + 2) == 0) {
 			volume = &priv->volumes[i];
 			break;
 		}

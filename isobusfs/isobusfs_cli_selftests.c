@@ -112,9 +112,25 @@ test_fail:
 	return ret;
 }
 
+struct isobusfs_cli_test_vs_path {
+	const char *path_name;
+	enum isobusfs_error error_code;
+	/* volume name of a response without error */
+	const char *volume_name;
+};
+
+static struct isobusfs_cli_test_vs_path test_vs_patterns[] = {
+	{ "\\\\vol1", ISOBUSFS_ERR_SUCCESS, "\\\\vol1" },
+	{ "\\\\vol1\\dir1\\dir2", ISOBUSFS_ERR_SUCCESS, "\\\\vol1" },
+	{ "\\\\vol9", ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND, NULL },
+};
+
+size_t current_vs_pattern_test;
+
 static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool *complete)
 {
-	static const char volume_name[] = "\\\\vol1";
+	struct isobusfs_cli_test_vs_path *tp =
+		&test_vs_patterns[current_vs_pattern_test];
 	struct timespec current_time;
 	int ret;
 
@@ -123,9 +139,10 @@ static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool 
 	switch (priv->state) {
 	case ISOBUSFS_CLI_STATE_SELFTEST:
 		test_start_time = current_time;
-
+		pr_info("Start pattern test: %s", tp->path_name);
 		ret = isobusfs_cli_volume_status_req(priv, 0,
-				       sizeof(volume_name) - 1, volume_name);
+						     strlen(tp->path_name),
+						     tp->path_name);
 		if (ret)
 			goto test_fail;
 
@@ -137,7 +154,25 @@ static int isobusfs_cli_test_volume_status_req(struct isobusfs_priv *priv, bool 
 		}
 		break;
 	case ISOBUSFS_CLI_STATE_VOLUME_STATUS_DONE:
-		*complete = true;
+		/* no file is open and no client reported the volume in use */
+		if (priv->error_code != tp->error_code ||
+		    (tp->volume_name &&
+		     (priv->vol_status != ISOBUSFS_VOL_STATUS_PRESENT ||
+		      priv->vol_name_len != strlen(tp->volume_name) ||
+		      strcmp(priv->vol_name, tp->volume_name)))) {
+			pr_err("volume status of %s: error code %d, status %u, name %s, name length %u",
+			       tp->path_name, priv->error_code,
+			       priv->vol_status, priv->vol_name,
+			       priv->vol_name_len);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+
+		current_vs_pattern_test++;
+		if (current_vs_pattern_test >= ARRAY_SIZE(test_vs_patterns))
+			*complete = true;
+		else
+			priv->state = ISOBUSFS_CLI_STATE_SELFTEST;
 		break;
 	default:
 		pr_err("%s:%i: unknown state: %d", __func__, __LINE__, priv->state);
@@ -198,6 +233,10 @@ test_fail:
 struct isobusfs_cli_test_dir_path {
 	const char *dir_name;
 	bool expect_pass;
+	/* current directory the server reports after the change, or NULL */
+	const char *current_dir;
+	/* error code of a change that fails, not checked if 0 */
+	enum isobusfs_error error_code;
 };
 
 static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
@@ -211,22 +250,25 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	{ "..\\dir5", true },
 	/* expected result \\vol1\ */
 	{ "..\\..\\..\\..\\..\\..\\vol1", true },
-	/* expected result \\vol1\~\ */
-	{ "~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\ */
-	{ "~\\msd_dir1\\msd_dir2", true },
-	/* expected result \\vol1\~\ */
-	{ "\\\\vol1\\~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\ */
+	/* expected result \\vol1\MCMC0000\ */
+	{ "~\\", true, "\\\\vol1\\MCMC0000\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\ */
+	{ "~\\msd_dir1\\msd_dir2\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\" },
+	/* expected result \\vol1\MCMC0000\ */
+	{ "\\\\vol1\\~\\", true, "\\\\vol1\\MCMC0000\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\ */
 	{ "\\\\vol1\\~\\msd_dir1\\msd_dir2", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\~\ */
-	{ ".\\~\\", true },
-	/* expected result \\vol1\~\msd_dir1\msd_dir2\~\~tilde_dir */
-	{ "~tilde_dir", true },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\~\ */
+	{ ".\\~\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\~\\" },
+	/* expected result \\vol1\MCMC0000\msd_dir1\msd_dir2\~\~tilde_dir\ */
+	{ "~tilde_dir\\", true,
+	  "\\\\vol1\\MCMC0000\\msd_dir1\\msd_dir2\\~\\~tilde_dir\\" },
 	/* expected result \\vol1\dir1\~\ */
 	{ "\\\\vol1\\dir1\\~", true },
-	/* expected result \\~\ */
-	{ "\\\\~\\", false },
+	/* a volume named "~", which does not exist */
+	{ "\\\\~\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 	/* expected result: should fail */
 	{ "\\\\\\\\\\\\\\\\", false },
 	/* Set back to dir1 for other test. Expected result \\vol1\dir1\ */
@@ -256,20 +298,20 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 	/* prepare for tilde tests */
 	{ "\\\\vol1\\", true }, /* Set server path to \\vol1\ */
 	/* Tilde used correctly at the beginning of a path */
-	{ "~\\", true }, /* Replace with the manufacturer-specific directory on
-			  * the current volume
-			  */
+	/* Replace with the manufacturer-specific directory on the current
+	 * volume
+	 */
+	{ "~\\", true, "\\\\vol1\\MCMC0000\\" },
 	/* Tilde used correctly after a volume name */
-	{ "\\\\vol1\\~\\", true }, /* Replace ~ with the manufacturer-specific
-				    * directory on vol1
-				    */
+	/* Replace ~ with the manufacturer-specific directory on vol1 */
+	{ "\\\\vol1\\~\\", true, "\\\\vol1\\MCMC0000\\" },
 
 	/* Tilde used in non-root locations, treated as a regular directory */
 	{ "\\\\vol1\\dir1\\~", true }, /* Treated as a regular directory named
 					* '~' under \\vol1\dir1\
 					*/
 	{ ".\\~\\", true }, /* Treated as a regular directory named '~' in the
-			     * current directory: \\vol1\dir1\~\
+			     * current directory: \\vol1\dir1\~\~\
 			     */
 
 	/* Tilde used with a specific manufacturer directory at the root */
@@ -281,23 +323,29 @@ static struct isobusfs_cli_test_dir_path test_dir_patterns[] = {
 					 * path on vol1
 					 */
 	{ ".\\~\\", true }, /* Treated as a regular directory named '~' in the
-			     * current directory: \\vol1\~\msd_dir1\msd_dir2\~\
+			     * current directory:
+			     * \\vol1\MCMC0000\msd_dir1\msd_dir2\~\
 			     */
 	{ "~tilde_dir", true }, /* Treated as a regular directory named
 				 * '~tilde_dir' in the current directory:
-				 * \\vol1\~\msd_dir1\msd_dir2\~\~tilde_dir\
+				 * \\vol1\MCMC0000\msd_dir1\msd_dir2\~\
+				 * ~tilde_dir\
 				 */
-	/* Invalid usage of tilde at non-root locations (as a
-	 * manufacturer-specific directory)
+	/* A single "\" starts at the root of the current volume. In the
+	 * root, "~" is a plain directory name.
 	 */
-	{ "\\~\\", false }, /* Incorrect usage of tilde at non-root, expected
-			     * to fail
-			     */ 
-	{ "\\\\~\\", false }, /* Incorrect usage of tilde at non-root, expected
-			       * to fail
-			       */
+	{ "\\~\\", true, "\\\\vol1\\~\\" },
+	{ "\\dir1\\dir2\\", true, "\\\\vol1\\dir1\\dir2\\" },
+	{ "\\", true, "\\\\vol1\\" },
+	/* a volume named "~", which does not exist */
+	{ "\\\\~\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	/* volume names that only begin like "vol1" or extend it */
+	{ "\\\\vol\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	{ "\\\\vol11\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
+	/* a directory that does not exist */
+	{ "\\no_such_dir\\", false, NULL, ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 
-	/* Test invalid or ambiguous paths: Expected state: \\vol1\dir1\ */
+	/* Test invalid or ambiguous paths: Expected state: \\vol1\ */
 	{ "\\\\\\\\\\\\\\\\", false }, /* Invalid path, should fail */
 
 	/* Set back to dir1 for other tests: Expected state: \\vol1\dir1\ */
@@ -344,7 +392,41 @@ static int isobusfs_cli_test_ccd_req(struct isobusfs_priv *priv, bool *complete)
 			pr_err("pattern test failed: %s", tp->dir_name);
 			ret = -EINVAL;
 			goto test_fail;
+		} else if (fail && tp->error_code &&
+			   priv->error_code != tp->error_code) {
+			pr_err("%s: error code %d, expected %d", tp->dir_name,
+			       priv->error_code, tp->error_code);
+			ret = -EINVAL;
+			goto test_fail;
 		}
+
+		if (tp->current_dir) {
+			test_start_time = current_time;
+			ret = isobusfs_cli_get_current_dir_req(priv);
+			if (ret)
+				goto test_fail;
+			break;
+		}
+		goto next_pattern;
+	case ISOBUSFS_CLI_STATE_WAIT_CURRENT_DIR:
+		if (current_time.tv_sec - test_start_time.tv_sec >= 5) {
+			ret = -ETIMEDOUT;
+			goto test_fail;
+		}
+		break;
+	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_FAIL:
+		pr_err("no current directory after %s", tp->dir_name);
+		ret = -EINVAL;
+		goto test_fail;
+	case ISOBUSFS_CLI_STATE_GET_CURRENT_DIR_DONE:
+		if (strcmp(priv->current_dir, tp->current_dir)) {
+			pr_err("current directory after %s: %s, expected %s",
+			       tp->dir_name, priv->current_dir,
+			       tp->current_dir);
+			ret = -EINVAL;
+			goto test_fail;
+		}
+next_pattern:
 		current_dir_pattern_test++;
 
 		if (current_dir_pattern_test >= num_patterns) {
@@ -379,6 +461,8 @@ static struct isobusfs_cli_test_of_path test_of_patterns[] = {
 	/* a directory opened as a file */
 	{ "\\\\vol1\\dir1\\dir2", 0, false, ISOBUSFS_ERR_INVALID_ACCESS },
 	{ "\\\\vol1\\dir1\\dir2\\file0", 0, true },
+	/* a single "\" starts at the root of the current volume */
+	{ "\\dir1\\dir2\\file0", 0, true },
 	{ "\\\\vol1\\dir1\\dir2\\no_such_file", 0, false,
 	  ISOBUSFS_ERR_FILE_ORPATH_NOT_FOUND },
 };
@@ -1222,6 +1306,7 @@ void isobusfs_cli_start_self_tests(struct isobusfs_priv *priv)
 
 	current_test = 0;
 	test_running = false;
+	current_vs_pattern_test = 0;
 	current_dir_pattern_test = 0;
 	current_of_pattern_test = 0;
 	current_sf_pattern_test = 0;
