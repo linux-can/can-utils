@@ -46,7 +46,6 @@ MAKEFLAGS := -k
 CFLAGS := -O2 -Wall -Wno-parentheses -Wsign-compare
 
 HAVE_FORK := $(shell ./check_cc.sh "$(CC)" fork_test.c)
-HAVE_LIBGPS := $(shell test -x "`which pkg-config`" && pkg-config --exists libgps && echo 1 || echo 0)
 
 CPPFLAGS += \
 	-I. \
@@ -63,19 +62,6 @@ CPPFLAGS += \
 
 PROGRAMS_CANGW := \
 	cangw
-
-PROGRAMS_J1939_TIMEDATE := \
-	j1939-timedate-srv \
-	j1939-timedate-cli
-
-ifeq ($(HAVE_LIBGPS),1)
-PROGRAMS_J1939_VEHICLE_POSITION := \
-	j1939-vehicle-position-srv
-endif
-
-PROGRAMS_ISOBUSFS := \
-	isobusfs-srv \
-	isobusfs-cli
 
 PROGRAMS_ISOTP := \
 	isotpdump \
@@ -103,9 +89,6 @@ PROGRAMS_SLCAN := \
 
 PROGRAMS := \
 	$(PROGRAMS_CANGW) \
-	$(PROGRAMS_J1939_TIMEDATE) \
-	$(PROGRAMS_J1939_VEHICLE_POSITION) \
-	$(PROGRAMS_ISOBUSFS) \
 	$(PROGRAMS_ISOTP) \
 	$(PROGRAMS_J1939) \
 	$(PROGRAMS_SLCAN) \
@@ -134,8 +117,7 @@ endif
 all: $(PROGRAMS)
 
 clean:
-	rm -f $(PROGRAMS) *.o mcp251xfd/*.o isobusfs/*.o j1939_timedate/*.o \
-		j1939_vehicle_position/*.o
+	rm -f $(PROGRAMS) *.o mcp251xfd/*.o
 
 install:
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
@@ -158,11 +140,6 @@ j1939cat.o:	lib.h libj1939.h
 j1939spy.o:	lib.h libj1939.h
 j1939sr.o:	lib.h libj1939.h
 testj1939.o:	lib.h libj1939.h
-isobusfs_srv.o:	lib.h libj1939.h
-isobusfs_c.o:	lib.h libj1939.h
-j1939_timedate_srv.o: lib.h libj1939.h
-j1939_timedate_cli.o: lib.h libj1939.h
-j1939_vehicle_position_srv.o: lib.h libj1939.h
 
 canframelen.o:  canframelen.h
 
@@ -182,46 +159,6 @@ j1939cat:	j1939cat.o	lib.o libj1939.o
 j1939spy:	j1939spy.o	lib.o libj1939.o
 j1939sr:	j1939sr.o	lib.o libj1939.o
 testj1939:	testj1939.o	lib.o libj1939.o
-
-j1939-timedate-srv:	lib.o \
-			libj1939.o \
-			j1939_timedate/j1939_timedate_srv.o
-		$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
-
-j1939-timedate-cli:	lib.o \
-			libj1939.o \
-			j1939_timedate/j1939_timedate_cli.o
-		$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
-
-j1939-vehicle-position-srv: \
-			lib.o \
-			libj1939.o \
-			j1939_vehicle_position/j1939_vehicle_position_srv.o
-		$(CC) $(LDFLAGS) $^ $(LDLIBS) $(shell pkg-config --libs libgps) -o $@
-
-isobusfs-srv:	lib.o \
-		libj1939.o \
-		isobusfs/isobusfs_cmn.o \
-		isobusfs/isobusfs_srv.o \
-		isobusfs/isobusfs_srv_cm.o \
-		isobusfs/isobusfs_srv_cm_fss.o \
-		isobusfs/isobusfs_srv_dh.o \
-		isobusfs/isobusfs_srv_fa.o \
-		isobusfs/isobusfs_srv_fh.o \
-		isobusfs/isobusfs_srv_vh.o \
-		isobusfs/isobusfs_cmn_dh.o
-	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
-
-isobusfs-cli:	lib.o \
-		libj1939.o \
-		isobusfs/isobusfs_cmn.o \
-		isobusfs/isobusfs_cli.o \
-		isobusfs/isobusfs_cli_cm.o \
-		isobusfs/isobusfs_cli_dh.o \
-		isobusfs/isobusfs_cli_fa.o \
-		isobusfs/isobusfs_cli_selftests.o \
-		isobusfs/isobusfs_cli_int.o
-	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 can-calc-bit-timing: calc-bit-timing/can-calc-bit-timing.o
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
