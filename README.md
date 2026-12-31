@@ -50,9 +50,8 @@ subsystem (aka SocketCAN):
 Follow the link to see examples on how this tools can be used:
 [Kickstart guide to can-j1939 on linux](https://github.com/linux-can/can-utils/blob/master/can-j1939-kickstart.md)
 
-#### ISOBus File server tools
-* isobusfs-cli : ISOBus file client
-* isobusfs-srv : ISOBus file server
+#### J1939/ISOBus applications
+* [j1939-utils](https://github.com/linux-can/j1939-utils) : ISOBus file server/client, J1939 time/date and vehicle position
 
 #### Log file converters
 * asc2log : convert ASC logfile to compact CAN frame logfile

@@ -18,8 +18,6 @@ endif()
 
 # Add an option to enable treating warnings as errors
 option(ENABLE_WERROR "Treat all compiler warnings as errors" OFF)
-option(ENABLE_GPS "Enable GPS support" OFF)
-option(BUILD_SHARED_LIBS "Build shared libraries" ON)
 
 # Options for controlling targets. These groups correspond to the README.
 option(ENABLE_BASIC_TOOLS "Build basic tools" ON)
@@ -33,16 +31,9 @@ option(ENABLE_MCP251XFD   "Build MCP251XFD tools" ON)
 
 # cmake_dependent_option is only available in CMake 3.22 and later.
 if(ANDROID)
-  set(ENABLE_J1939    OFF)
-  set(ENABLE_ISOBUSFS OFF)
+  set(ENABLE_J1939 OFF)
 else()
-  option(ENABLE_J1939    "Build J1939 tools"  ON)
-  option(ENABLE_ISOBUSFS "Build ISOBUS tools" ON)
-endif()
-
-find_package(PkgConfig REQUIRED)
-if(ENABLE_GPS)
-  pkg_check_modules(GPS REQUIRED libgps)
+  option(ENABLE_J1939 "Build J1939 tools" ON)
 endif()
 
 if(ENABLE_WERROR)
@@ -131,78 +122,6 @@ if(ENABLE_J1939)
     j1939sr
     testj1939
   )
-
-  add_executable(j1939-timedate-cli
-    j1939_timedate/j1939_timedate_cli.c
-  )
-  target_link_libraries(j1939-timedate-cli
-    PRIVATE can j1939
-  )
-  install(TARGETS j1939-timedate-cli DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-  add_executable(j1939-timedate-srv
-    j1939_timedate/j1939_timedate_srv.c
-  )
-  target_link_libraries(j1939-timedate-srv
-    PRIVATE can j1939
-  )
-  install(TARGETS j1939-timedate-srv DESTINATION ${CMAKE_INSTALL_BINDIR})
-endif()
-
-if(ENABLE_J1939 AND ENABLE_GPS)
-  add_executable(j1939-vehicle-position-srv
-    j1939_vehicle_position/j1939_vehicle_position_srv.c
-  )
-  target_link_libraries(j1939-vehicle-position-srv
-    PRIVATE can j1939 ${GPS_LIBRARIES}
-  )
-  install(TARGETS j1939-vehicle-position-srv DESTINATION ${CMAKE_INSTALL_BINDIR})
-endif()
-
-if(ENABLE_ISOBUSFS)
-  add_library(isobusfs EXCLUDE_FROM_ALL
-    isobusfs/isobusfs_cmn.c
-    isobusfs/isobusfs_cmn_dh.c
-  )
-  set(PUBLIC_HEADER_ISOBUSFS
-    isobusfs/isobusfs_cmn.h
-    isobusfs/isobusfs_cmn_cm.h
-  )
-  set_target_properties(isobusfs PROPERTIES
-    PUBLIC_HEADER "${PUBLIC_HEADER_ISOBUSFS}"
-    SOVERSION 0
-  )
-  install(TARGETS isobusfs
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-  )
-
-  add_executable(isobusfs-cli
-    isobusfs/isobusfs_cli.c
-    isobusfs/isobusfs_cli_cm.c
-    isobusfs/isobusfs_cli_dh.c
-    isobusfs/isobusfs_cli_fa.c
-    isobusfs/isobusfs_cli_selftests.c
-    isobusfs/isobusfs_cli_int.c
-  )
-  target_link_libraries(isobusfs-cli
-    PRIVATE isobusfs can j1939
-  )
-  install(TARGETS isobusfs-cli DESTINATION ${CMAKE_INSTALL_BINDIR})
-
-  add_executable(isobusfs-srv
-    isobusfs/isobusfs_srv.c
-    isobusfs/isobusfs_srv_cm.c
-    isobusfs/isobusfs_srv_cm_fss.c
-    isobusfs/isobusfs_srv_dh.c
-    isobusfs/isobusfs_srv_fa.c
-    isobusfs/isobusfs_srv_fh.c
-    isobusfs/isobusfs_srv_vh.c
-  )
-  target_link_libraries(isobusfs-srv
-    PRIVATE isobusfs can j1939
-  )
-  install(TARGETS isobusfs-srv DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(ENABLE_LOG_FILE)
