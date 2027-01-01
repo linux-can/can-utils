@@ -755,6 +755,13 @@ static void eval_canxl(char* buf, struct timeval *date_tvp, char timestamps,
 		eval_canxl_cc(buf, date_tvp, timestamps, dplace, disable_dir, outfile);
 }
 
+static void set_time_locale(const char *locale, const char *locale_utf8)
+{
+	/* the C locale is always available and provides the English names */
+	if (!setlocale(LC_TIME, locale) && !setlocale(LC_TIME, locale_utf8))
+		setlocale(LC_TIME, "C");
+}
+
 static int get_date(struct timeval *tv, char *date)
 {
 	struct tm tms = { .tm_isdst = -1 }; /* not set by strptime() */
@@ -763,10 +770,7 @@ static int get_date(struct timeval *tv, char *date)
 	if ((strcasestr(date, " am ") != NULL) || (strcasestr(date, " pm ") != NULL)) {
 		/* assume EN/US date due to existing am/pm field */
 
-		if (!setlocale(LC_TIME, "en_US")) {
-			fprintf(stderr, "Setting locale to 'en_US' failed!\n");
-			return 1;
-		}
+		set_time_locale("en_US", "en_US.UTF-8");
 
 		if (!strptime(date, "%B %d %I:%M:%S %p %Y", &tms)) {
 			/*
@@ -782,10 +786,7 @@ static int get_date(struct timeval *tv, char *date)
 	} else {
 		/* assume DE date due to non existing am/pm field */
 
-		if (!setlocale(LC_TIME, "de_DE")) {
-			fprintf(stderr, "Setting locale to 'de_DE' failed!\n");
-			return 1;
-		}
+		set_time_locale("de_DE", "de_DE.UTF-8");
 
 		if (!strptime(date, "%B %d %H:%M:%S %Y", &tms)) {
 			/*
