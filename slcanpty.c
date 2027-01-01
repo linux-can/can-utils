@@ -218,7 +218,7 @@ rx_restart:
 	if (ptr > msglen)
 		goto rx_out_nack;
 
-	memset(&frame.data, 0, 8); /* clear data[] */
+	memset(&frame, 0, sizeof(frame));
 
 	if ((cmd | 0x20) == 'r' && buf[ptr] != '0') {
 		/*
