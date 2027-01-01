@@ -387,11 +387,11 @@ int main(int argc, char *argv[])
 			strncpy (ifr.ifr_newname, name, sizeof(ifr.ifr_newname) - 1);
 
 			if (ioctl(s, SIOCSIFNAME, &ifr) < 0) {
-				syslogger(LOG_NOTICE, "netdevice %s rename to %s failed\n", buf, name);
+				syslogger(LOG_NOTICE, "netdevice %s rename to %s failed\n", ifr.ifr_name, name);
 				perror("ioctl SIOCSIFNAME rename");
 				exit(EXIT_FAILURE);
 			} else
-				syslogger(LOG_NOTICE, "netdevice %s renamed to %s\n", buf, name);
+				syslogger(LOG_NOTICE, "netdevice %s renamed to %s\n", ifr.ifr_name, name);
 
 			close(s);
 		}	
