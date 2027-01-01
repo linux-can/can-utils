@@ -549,7 +549,7 @@ static int j1939cat_recv(struct j1939cat_priv *priv)
 	buf = malloc(buf_size);
 	if (!buf) {
 		warn("can't allocate rx buf");
-		return EXIT_FAILURE;;
+		return EXIT_FAILURE;
 	}
 
 	priv->last_dpo = -1;
@@ -560,20 +560,22 @@ static int j1939cat_recv(struct j1939cat_priv *priv)
 				.fd = priv->sock,
 				.events = events,
 			};
-			int ret;
 
 			ret = poll(&fds, 1, priv->polltimeout);
 			if (ret == -1) {
 				if (errno == EINTR)
 					continue;
-				else
-					return -errno;
+
+				warn("poll()");
+				ret = EXIT_FAILURE;
+				break;
 			}
 			if (!ret)
 				continue;
 			if (!(fds.revents & events)) {
 				warn("%s: something else is wrong %x %x", __func__, fds.revents, events);
-				return -EIO;
+				ret = EXIT_FAILURE;
+				break;
 			}
 
 			if (fds.revents & POLLERR) {
@@ -581,12 +583,12 @@ static int j1939cat_recv(struct j1939cat_priv *priv)
 				if (ret == -EINTR)
 					continue;
 				if (ret)
-					return ret;
+					break;
 			}
 
 			if (fds.revents & POLLIN) {
 				ret = j1939cat_recv_one(priv, buf, buf_size);
-				if (ret < 0)
+				if (ret)
 					break;
 			}
 		} else {
