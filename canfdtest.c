@@ -419,6 +419,8 @@ static int can_echo_gen(void)
 				printf("RX before TX!\n");
 				print_frame(rx_frame.can_id, rx_frame.data, rx_frame.len, 0);
 				running = 0;
+				err = -1;
+				break;
 			}
 			/* compare with expected */
 			err = compare_frame(&tx_frames[recv_rx_pos], &rx_frame, 1);
@@ -513,6 +515,11 @@ int main(int argc, char *argv[])
 	/* BRS can be enabled only if CAN FD is enabled */
 	if (bit_rate_switch && !is_can_fd) {
 		printf("Bit rate switch (-b) needs CAN FD (-d) to be enabled\n");
+		return 1;
+	}
+
+	if (inflight_count <= 0) {
+		printf("Number of frames in flight must be > 0\n");
 		return 1;
 	}
 
