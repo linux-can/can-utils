@@ -147,8 +147,8 @@ static int lookup_name(uint64_t name)
 static int parse_range(char *str)
 {
 	char *tok, *endp;
-	int a0, ae;
-	int j, cnt;
+	unsigned int a0, ae, j;
+	int cnt;
 
 	cnt = 0;
 	for (tok = strtok(str, ",;"); tok; tok = strtok(NULL, ",;")) {
@@ -164,7 +164,7 @@ static int parse_range(char *str)
 				ae = a0;
 		}
 		for (j = a0; j <= ae; ++j, ++cnt) {
-			if (j == J1939_IDLE_ADDR)
+			if (j >= J1939_IDLE_ADDR)
 				break;
 			addr[j].flags |= F_USE;
 		}
