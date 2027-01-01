@@ -767,16 +767,20 @@ int main(int argc, char **argv)
 			msg.msg_flags = 0;
 
 			nbytes = recvmsg(obj->s, &msg, 0);
-			idx = idx2dindex(addr.can_ifindex, obj->s);
 
 			if (nbytes < 0) {
 				if ((errno == ENETDOWN) && !down_causes_exit) {
-					fprintf(stderr, "%s: interface down\n", devname[idx]);
+					/* addr is not set - omit filters in cmdline name */
+					fprintf(stderr, "%.*s: interface down\n",
+						(int)strcspn(obj->cmdlinename, ","),
+						obj->cmdlinename);
 					continue;
 				}
 				perror("read");
 				return 1;
 			}
+
+			idx = idx2dindex(addr.can_ifindex, obj->s);
 
 			/* mark dual-use struct canfd_frame */
 			if (nbytes < (int)CANXL_HDR_SIZE + CANXL_MIN_DLEN) {
