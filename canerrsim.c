@@ -267,12 +267,6 @@ int main(int argc, char *argv[])
 			frame.can_id |= CAN_ERR_PROT; // generate Protocol Location error
 			frame.data[3] = CAN_ERR_PROT_LOC_SOF; // generate SOF suberror
 			location_processed = true;
-		} else if (strcasecmp(argv[i], "SOF") == STR_EQUAL) {
-			if (location_processed)
-				show_loc_err_and_exit();
-			frame.can_id |= CAN_ERR_PROT; // generate Protocol Location error
-			frame.data[3] = CAN_ERR_PROT_LOC_SOF; // generate SOF suberror
-			location_processed = true;
 		} else if (strcasecmp(argv[i], "ID28_21") == STR_EQUAL) {
 			if (location_processed)
 				show_loc_err_and_exit();
@@ -387,62 +381,62 @@ int main(int argc, char *argv[])
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
-			frame.data[4] = CAN_ERR_TRX_UNSPEC; // generate EOF suberror
-			location_processed = true;
+			frame.data[4] = CAN_ERR_TRX_UNSPEC; // generate Unspec suberror
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanHiNoWire") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANH_NO_WIRE; // generate CanHiNoWire suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanHiShortToBAT") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANH_SHORT_TO_BAT; // generate CanHiShortToBAT suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanHiShortToVCC") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANH_SHORT_TO_VCC; // generate CanHiShortToVCC suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanHiShortToGND") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANH_SHORT_TO_GND; // generate CanHiShortToGND suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanLoNoWire") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANL_NO_WIRE; // generate CanLoNoWire suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanLoShortToBAT") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANL_SHORT_TO_BAT; // generate CanLoShortToBAT suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanLoShortToVCC") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANL_SHORT_TO_VCC; // generate CanLoShortToVCC suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanLoShortToGND") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANL_SHORT_TO_GND; // generate CanLoShortToGND suberror
-			location_processed = true;
+			transceiver_processed = true;
 		} else if (strcasecmp(argv[i], "CanLoShortToCanHi") == STR_EQUAL) {
 			if (transceiver_processed)
 				show_transc_err_and_exit();
 			frame.can_id |= CAN_ERR_TRX; // generate Transceiver error
 			frame.data[4] = CAN_ERR_TRX_CANL_SHORT_TO_CANH; // generate CanLoShortToCanHi suberror
-			location_processed = true;
+			transceiver_processed = true;
 		}
 		// LostArBit=29 (Totallength=12)
 		else if ((strlen(argv[i]) == 12) && // 'LostArBit=29'
@@ -467,7 +461,7 @@ int main(int argc, char *argv[])
 			 (argv[i][4] >= '0' && argv[i][4] <= '7') && // valid data bytes are from 0 to 7 (in decimal)
 			 (argv[i][5] == '=') && // '='
 			 ((argv[i][6] >= '0' && argv[i][6] <= '9') || (argv[i][6] >= 'A' && argv[i][6] <= 'F')) && // first hexadecimal digit
-			 ((argv[i][7] >= '0' && argv[i][7] <= '9') || (argv[i][6] >= 'A' && argv[i][6] <= 'F'))) { // second hexadecimal digit
+			 ((argv[i][7] >= '0' && argv[i][7] <= '9') || (argv[i][7] >= 'A' && argv[i][7] <= 'F'))) { // second hexadecimal digit
 			unsigned char data_byte_value, data_byte_no = 0;
 			data_byte_no = argv[i][4] - '0'; // convert order number of data byte (Data1 to 1, Data2 to 2...)
 			data_byte_value = 0;
@@ -481,10 +475,7 @@ int main(int argc, char *argv[])
 				data_byte_value += (argv[i][7] - '0');
 			argv[i][4] = 0; // terminate string for comparison
 			if (strcasecmp(argv[i], "Data") == STR_EQUAL) {
-				if (transceiver_processed)
-					show_transc_err_and_exit();
 				frame.data[data_byte_no] = data_byte_value; // populate proper data byte
-				arbitration_processed = true;
 			} else {
 				argv[i][4] = data_byte_no + '0'; // undo string termination
 				show_invalid_option(argv[i]);
