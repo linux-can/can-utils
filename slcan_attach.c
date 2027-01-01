@@ -224,7 +224,7 @@ int main(int argc, char **argv)
 		if (name) {
 			int s = socket(PF_INET, SOCK_DGRAM, 0);
 
-			printf("rename netdevice %s to %s ... ", buf, name);
+			printf("rename netdevice %s to %s ... ", ifr.ifr_name, name);
 
 			if (s < 0)
 				perror("socket for interface rename");
