@@ -30,6 +30,7 @@ subsystem (aka SocketCAN):
 * can-calc-bit-timing : userspace version of in-kernel bitrate calculation
 * canfdtest : Full-duplex test program (DUT and host part)
 * canerrsim : CAN error message simulator
+* mcp251xfd-dump : dump and decode the registers and RAM of mcp251xfd CAN controllers
 
 #### ISO-TP tools [ISO15765-2:2016 for Linux](https://github.com/hartkopp/can-isotp)
 * isotpsend : send a single ISO-TP PDU
@@ -43,7 +44,7 @@ subsystem (aka SocketCAN):
 #### J1939/ISOBus tools
 * j1939acd : address claim daemon
 * j1939cat : take a file and send and receive it over CAN
-* j1939spy : spy on J1939 messages using SOC_J1939
+* j1939spy : spy on J1939 messages using CAN_J1939 sockets
 * j1939sr : send/recv from stdin or to stdout
 * testj1939 : send/receive test packet
 
