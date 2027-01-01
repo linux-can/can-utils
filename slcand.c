@@ -28,7 +28,6 @@
 #include <linux/sockios.h>
 #include <linux/tty.h>
 #include <net/if.h>
-#include <pwd.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -36,17 +35,12 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <syslog.h>
 #include <termios.h>
 #include <unistd.h>
 
 /* Change this to whatever your daemon is called */
 #define DAEMON_NAME "slcand"
-
-/* Change this to the user under which to run */
-#define RUN_AS_USER "root"
 
 /* The length of ttypath buffer */
 #define TTYPATH_LENGTH	256

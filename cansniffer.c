@@ -42,16 +42,13 @@
  *
  */
 
-#include <ctype.h>
 #include <fcntl.h>
 #include <libgen.h>
 #include <signal.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <net/if.h>
@@ -59,8 +56,6 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
-#include <sys/types.h>
-#include <sys/uio.h>
 
 #include <linux/can.h>
 #include <linux/can/raw.h>

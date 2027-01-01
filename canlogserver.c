@@ -42,7 +42,6 @@
  *
  */
 
-#include <ctype.h>
 #include <libgen.h>
 #include <signal.h>
 #include <stdio.h>
@@ -56,15 +55,12 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/time.h>
-#include <sys/types.h>
-#include <sys/uio.h>
 #include <sys/wait.h>
 
 #include <errno.h>
 #include <linux/can.h>
 #include <linux/can/raw.h>
 #include <linux/sockios.h>
-#include <signal.h>
 
 #include "lib.h"
 

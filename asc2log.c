@@ -55,7 +55,6 @@
 
 #include <linux/can.h>
 #include <linux/can/error.h>
-#include <net/if.h>
 
 #include "lib.h"
 
