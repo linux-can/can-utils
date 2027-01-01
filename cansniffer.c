@@ -870,7 +870,7 @@ int writesettings(char* name)
 	}
 
 	strncat(fname, name, FNAME_MAX_LEN - strlen(fname));
-	fd = open(fname, O_WRONLY|O_CREAT, S_IRUSR|S_IWUSR|S_IRGRP|S_IROTH);
+	fd = open(fname, O_WRONLY|O_CREAT|O_TRUNC, S_IRUSR|S_IWUSR|S_IRGRP|S_IROTH);
 	if (fd <= 0) {
 		printf("unable to write setting file '%s'!\n", fname);
 		return 1;
