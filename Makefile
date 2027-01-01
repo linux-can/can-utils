@@ -127,6 +127,7 @@ distclean: clean
 	rm -f $(PROGRAMS) $(LIBRARIES) *~
 
 asc2log.o:	lib.h
+canbusload.o:	lib.h canframelen.h
 candump.o:	lib.h
 cangen.o:	lib.h
 canlogserver.o:	lib.h
@@ -135,13 +136,14 @@ cansend.o:	lib.h
 log2asc.o:	lib.h
 log2long.o:	lib.h
 slcanpty.o:	lib.h
-j1939acd.o:	lib.h libj1939.h
-j1939cat.o:	lib.h libj1939.h
-j1939spy.o:	lib.h libj1939.h
-j1939sr.o:	lib.h libj1939.h
-testj1939.o:	lib.h libj1939.h
+j1939acd.o:	libj1939.h
+j1939cat.o:	libj1939.h
+j1939spy.o:	libj1939.h
+j1939sr.o:	libj1939.h
+testj1939.o:	libj1939.h
 
-canframelen.o:  canframelen.h
+canframelen.o:	canframelen.h
+libj1939.o:	libj1939.h
 
 asc2log:	asc2log.o	lib.o
 canbusload:	canbusload.o	canframelen.o
@@ -150,15 +152,14 @@ cangen:		cangen.o	lib.o
 canlogserver:	canlogserver.o	lib.o
 canplayer:	canplayer.o	lib.o
 cansend:	cansend.o	lib.o
-cansequence:	cansequence.o	lib.o
 log2asc:	log2asc.o	lib.o
 log2long:	log2long.o	lib.o
 slcanpty:	slcanpty.o	lib.o
-j1939acd:	j1939acd.o	lib.o libj1939.o
-j1939cat:	j1939cat.o	lib.o libj1939.o
-j1939spy:	j1939spy.o	lib.o libj1939.o
-j1939sr:	j1939sr.o	lib.o libj1939.o
-testj1939:	testj1939.o	lib.o libj1939.o
+j1939acd:	j1939acd.o	libj1939.o
+j1939cat:	j1939cat.o	libj1939.o
+j1939spy:	j1939spy.o	libj1939.o
+j1939sr:	j1939sr.o	libj1939.o
+testj1939:	testj1939.o	libj1939.o
 
 can-calc-bit-timing: calc-bit-timing/can-calc-bit-timing.o
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
