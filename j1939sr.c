@@ -196,7 +196,7 @@ int main(int argc, char **argv)
 			ret = read(pfd[1].fd, buf, s.pkt_len);
 			if (ret < 0) {
 				ret = errno;
-				err(0, "read(%s)", libj1939_addr2str(&s.dst));
+				warn("read(%s)", libj1939_addr2str(&s.dst));
 				switch (ret) {
 				case EHOSTDOWN:
 					break;

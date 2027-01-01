@@ -129,8 +129,7 @@ int main(int argc, char **argv)
 		optarg = argv[optind];
 		ret = libj1939_str2addr(optarg, 0, &s.addr);
 		if (ret < 0) {
-			err(0, "bad URI %s", optarg);
-			return 1;
+			err(1, "bad URI %s", optarg);
 		}
 	}
 
@@ -211,7 +210,7 @@ int main(int argc, char **argv)
 		if (ret < 0) {
 			switch (errno) {
 			case ENETDOWN:
-				err(0, "ifindex %i", s.addr.can_ifindex);
+				warn("ifindex %i", s.addr.can_ifindex);
 				continue;
 			case EINTR:
 				continue;
