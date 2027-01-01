@@ -237,7 +237,7 @@ static void eval_can(char* buf, struct timeval *date_tvp, char timestamps,
 
 	read_tv.tv_sec = sec;
 	read_tv.tv_usec = usec;
-	if (items < 7 ) /* make sure we've read the dlc */
+	if (items < 6) /* the dlc is optional for RTR frames - see below */
 		return;
 
 	/* dlc is one character hex value 0..F */
