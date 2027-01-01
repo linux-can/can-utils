@@ -16,7 +16,6 @@
  * as published by the Free Software Foundation
  */
 
-#include <errno.h>
 #include <getopt.h>
 #include <libgen.h>
 #include <limits.h>

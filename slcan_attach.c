@@ -43,7 +43,6 @@
  */
 
 #include <fcntl.h>
-#include <getopt.h>
 #include <linux/sockios.h>
 #include <linux/tty.h>
 #include <net/if.h>
@@ -52,7 +51,6 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
-#include <termios.h>
 #include <unistd.h>
 
 void print_usage(char *prg)

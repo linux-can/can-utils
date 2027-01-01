@@ -49,7 +49,6 @@
 #include <unistd.h>
 
 #include <linux/can.h>
-#include <net/if.h>
 #include <sys/time.h>
 
 #include "lib.h"

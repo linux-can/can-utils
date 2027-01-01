@@ -6,7 +6,6 @@
 //               Marc Kleine-Budde <kernel@pengutronix.de>
 //
 
-#include <errno.h>
 #include <getopt.h>
 #include <libgen.h>
 #include <stdlib.h>

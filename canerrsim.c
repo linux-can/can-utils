@@ -23,7 +23,6 @@
 
 #include <linux/can.h>
 #include <linux/can/error.h>
-#include <linux/can/raw.h>
 #include <net/if.h>
 #include <stdarg.h>
 #include <stdbool.h>
