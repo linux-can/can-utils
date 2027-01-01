@@ -456,6 +456,10 @@ int main(int argc, char **argv)
 		if (devno) { /* only convert for selected CAN devices */
 
 			mtu = parse_canframe(afrbuf, &cu);
+			if (!mtu) {
+				fprintf(stderr, "wrong CAN frame format: '%s'!\n", afrbuf);
+				return 1;
+			}
 
 			/* no error message frames in non CAN CC frames */
 			if ((mtu != CAN_MTU) && (cu.cc.can_id & CAN_ERR_FLAG))
