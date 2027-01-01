@@ -124,6 +124,7 @@ static unsigned char bargraph;
 static bool statistic;
 static bool reset;
 static bool visualize;
+static bool read_keys; /* keyboard input available on stdin */
 static enum cfl_mode mode = CFL_WORSTCASE;
 static char *prg;
 static struct termios old;
@@ -385,12 +386,6 @@ int main(int argc, char **argv)
 	char anydev_bitratestr[BRSTRLEN]; /* 100000/2000000 => 100k/2M */
 	struct termios temp;
 
-	tcgetattr(STDIN_FILENO, &old);
-	atexit(cleanup);
-	temp = old;
-	temp.c_lflag &= ~(ICANON | ECHO);
-	tcsetattr(STDIN_FILENO, TCSANOW, &temp);
-
 	signal(SIGTERM, sigterm);
 	signal(SIGHUP, sigterm);
 	signal(SIGINT, sigterm);
@@ -444,6 +439,16 @@ int main(int argc, char **argv)
 	if (optind == argc) {
 		print_usage(prg);
 		exit(0);
+	}
+
+	/* the statistics can be reset by key - when running in the foreground */
+	if (statistic && tcgetpgrp(STDIN_FILENO) == getpgrp() &&
+	    tcgetattr(STDIN_FILENO, &old) == 0) {
+		atexit(cleanup);
+		temp = old;
+		temp.c_lflag &= ~(ICANON | ECHO);
+		tcsetattr(STDIN_FILENO, TCSANOW, &temp);
+		read_keys = true;
 	}
 
 	currmax = argc - optind; /* find real number of CAN devices */
@@ -560,7 +565,8 @@ int main(int argc, char **argv)
 	while (running) {
 		FD_ZERO(&rdfs);
 		FD_SET(s, &rdfs);
-		FD_SET(STDIN_FILENO, &rdfs);
+		if (read_keys)
+			FD_SET(STDIN_FILENO, &rdfs);
 
 		if (select(s + 1, &rdfs, NULL, NULL, NULL) < 0) {
 			//perror("pselect");
@@ -568,10 +574,16 @@ int main(int argc, char **argv)
 		}
 
 		if (FD_ISSET(STDIN_FILENO, &rdfs)) {
-			if (getchar() == 'r') {
+			int key = getchar();
+
+			if (key == 'r')
 				reset = true;
-			}
+			else if (key == EOF)
+				read_keys = false;
 		}
+
+		if (!FD_ISSET(s, &rdfs))
+			continue;
 
 		/* these settings may be modified by recvmsg() */
 		iov.iov_len = sizeof(frame);
