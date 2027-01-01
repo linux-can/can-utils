@@ -72,6 +72,8 @@
 
 extern int optind, opterr, optopt;
 
+static struct timeval tv; /* current frame timestamp (accumulated for relative timestamps) */
+
 static void print_usage(char *prg)
 {
 	fprintf(stderr, "%s - convert ASC logfile to compact CAN frame logfile.\n", prg);
@@ -186,7 +188,6 @@ static void eval_can(char* buf, struct timeval *date_tvp, char timestamps,
 		     char base, int dplace, int disable_dir, FILE *outfile)
 {
 	int interface;
-	static struct timeval tv; /* current frame timestamp */
 	static struct timeval read_tv; /* frame timestamp from ASC file */
 	struct canfd_frame cf = { 0 };
 	struct can_frame *ccf = (struct can_frame *)&cf; /* for len8_dlc */
@@ -294,7 +295,6 @@ static void eval_canfd(char* buf, struct timeval *date_tvp, char timestamps,
 		       int dplace, int disable_dir, FILE *outfile)
 {
 	int interface;
-	static struct timeval tv; /* current frame timestamp */
 	static struct timeval read_tv; /* frame timestamp from ASC file */
 	struct canfd_frame cf = { 0 };
 	unsigned char brs, esi;
@@ -407,7 +407,6 @@ static void eval_canxl_cc(char* buf, struct timeval *date_tvp, char timestamps,
 			  int dplace, int disable_dir, FILE *outfile)
 {
 	int interface;
-	static struct timeval tv; /* current frame timestamp */
 	static struct timeval read_tv; /* frame timestamp from ASC file */
 	struct can_frame cf = { 0 };
 	unsigned int flags;
@@ -504,7 +503,6 @@ static void eval_canxl_fd(char* buf, struct timeval *date_tvp, char timestamps,
 			  int dplace, int disable_dir, FILE *outfile)
 {
 	int interface;
-	static struct timeval tv; /* current frame timestamp */
 	static struct timeval read_tv; /* frame timestamp from ASC file */
 	struct canfd_frame cf = { 0 };
 	unsigned int flags;
@@ -597,7 +595,6 @@ static void eval_canxl_xl(char* buf, struct timeval *date_tvp, char timestamps,
 			  int dplace, int disable_dir, FILE *outfile)
 {
 	int interface;
-	static struct timeval tv; /* current frame timestamp */
 	static struct timeval read_tv; /* frame timestamp from ASC file */
 	struct canxl_frame cf = { 0 };
 	unsigned char sdt, vcid, secbit;
