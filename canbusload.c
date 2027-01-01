@@ -648,7 +648,8 @@ int main(int argc, char **argv)
 		}
 
 		stat[i].recv_frames++;
-		stat[i].recv_bits_payload += frame.len * 8;
+		if (!(frame.can_id & CAN_RTR_FLAG))
+			stat[i].recv_bits_payload += frame.len * 8;
 		stat[i].recv_bits_dbitrate += can_frame_dbitrate_length(
 			&frame, mode, sizeof(frame));
 		stat[i].recv_bits_total += can_frame_length(&frame,

@@ -160,6 +160,8 @@ static unsigned cfl_exact(struct can_frame *frame)
 	uint16_t crc_be;
 	uint8_t mask, lookfor;
 	unsigned i, stuffed;
+	/* RTR frames contain a DLC but no data */
+	unsigned dlen = (frame->can_id & CAN_RTR_FLAG) ? 0 : frame->can_dlc;
 	const int8_t clz[32] = /* count of leading zeros in 5 bit numbers */
 		{ 5, 4, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
@@ -182,9 +184,9 @@ static unsigned cfl_exact(struct can_frame *frame)
 			    (!!(frame->can_id & CAN_RTR_FLAG)) << 6 |
 			    0 << 4	      		       	    | /* r1, r0 */
 			    (frame->can_dlc & 0xf);
-		memcpy(&bitmap[5], &frame->data, frame->can_dlc);
+		memcpy(&bitmap[5], &frame->data, dlen);
 		start = 1;
-		end = 40 + 8*frame->can_dlc;
+		end = 40 + 8 * dlen;
 	} else {
 		/* bit           7      0 7      0 7      0 7      0
 		 * bitmap[0-3]  |.....sII IIIIIIII IRE0DLC4 00000000| s = SOF, I = ID (11 bits), R = RTR, E = IDE, DLC4 = DLC
@@ -197,9 +199,9 @@ static unsigned cfl_exact(struct can_frame *frame)
 			    (!!(frame->can_id & CAN_RTR_FLAG)) << 6 |
 			    0 << 4 | /* IDE, r0 */
 			    (frame->can_dlc & 0xf);
-		memcpy(&bitmap[3], &frame->data, frame->can_dlc);
+		memcpy(&bitmap[3], &frame->data, dlen);
 		start = 5;
-		end = 24 + 8 * frame->can_dlc;
+		end = 24 + 8 * dlen;
 	}
 
 	/* Calc and append CRC */
@@ -255,6 +257,8 @@ unsigned can_frame_dbitrate_length(struct canfd_frame *frame, enum cfl_mode mode
 unsigned can_frame_length(struct canfd_frame *frame, enum cfl_mode mode, int mtu)
 {
 	int eff = (frame->can_id & CAN_EFF_FLAG);
+	/* RTR frames (CAN CC only) contain a DLC but no data */
+	int dlen = (frame->can_id & CAN_RTR_FLAG) ? 0 : frame->len;
 
 	if (mtu == CANFD_MTU)
 		/* not correct, but close ? */
@@ -273,9 +277,9 @@ unsigned can_frame_length(struct canfd_frame *frame, enum cfl_mode mode, int mtu
 
 	switch (mode) {
 	case CFL_NO_BITSTUFFING:
-		return (eff ? 67 : 47) + frame->len * 8;
+		return (eff ? 67 : 47) + dlen * 8;
 	case CFL_WORSTCASE:
-		return (eff ? 80 : 55) + frame->len * 10;
+		return (eff ? 80 : 55) + dlen * 10;
 	case CFL_EXACT:
 		return cfl_exact((struct can_frame*)frame);
 	}
