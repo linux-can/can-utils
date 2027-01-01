@@ -481,7 +481,7 @@ int main(int argc, char **argv)
 	__u8 *data; /* base pointer for CC/FD or XL data */
 	int incdlc = 0;
 	int priority = -1;
-	unsigned long rnd;
+	__u32 rnd;
 	unsigned char fixdata[CANFD_MAX_DLEN];
 	unsigned char rand_position[CANFD_MAX_DLEN] = { 0 };
 
