@@ -313,6 +313,12 @@ int main(int argc, char **argv)
 				datidx = ext+6;
 			}
 
+			/* ignore incorrect FF PDUs */
+			if (!fflen || frame.len < datidx) {
+				fflen = rcvlen = 0;
+				break;
+			}
+
 			/* to increase the time resolution we multiply fflen with 1000 later */
 			if (fflen >= (UINT32_MAX / 1000)) {
 				printf("fflen %lu is more than ~4.2 MB - ignoring PDU\n", fflen);
