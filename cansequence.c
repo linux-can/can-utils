@@ -137,6 +137,9 @@ static void do_receive()
 
 		nbytes = recvmsg(s, &msg, 0);
 		if (nbytes < 0) {
+			if (errno == EINTR)
+				continue; /* terminated by signal */
+
 			perror("recvmsg()");
 			exit(EXIT_FAILURE);
 		}
