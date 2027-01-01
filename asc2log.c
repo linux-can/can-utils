@@ -760,7 +760,7 @@ static void eval_canxl(char* buf, struct timeval *date_tvp, char timestamps,
 
 static int get_date(struct timeval *tv, char *date)
 {
-	struct tm tms;
+	struct tm tms = { .tm_isdst = -1 }; /* not set by strptime() */
 	unsigned int msecs = 0;
 
 	if ((strcasestr(date, " am ") != NULL) || (strcasestr(date, " pm ") != NULL)) {
